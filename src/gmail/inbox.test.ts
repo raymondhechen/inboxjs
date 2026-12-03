@@ -398,15 +398,10 @@ describe('attachments', () => {
   test('a stored attachment reference is looked up again', async () => {
     const { inbox, requests } = createInbox((request) => {
       if (request.path === 'messages/m1') {
-        return json({
-          ...withAttachments,
-          payload: {
-            ...withAttachments.payload,
-            parts: withAttachments.payload!.parts!.map((part) =>
-              part.partId === '2' ? { ...part, body: { size: 9, attachmentId: 'att-new' } } : part
-            )
-          }
-        })
+        // Gmail hands out a new attachment id on every read.
+        const reread = structuredClone(withAttachments)
+        reread.payload!.parts![2]!.body = { size: 9, attachmentId: 'att-new' }
+        return json(reread)
       }
       return json({ data: bytesToBase64Url(utf8ToBytes('%PDF')) })
     })
