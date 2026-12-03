@@ -26,7 +26,8 @@ export class Paginated<T, Page extends { nextPageToken: string | null }>
     this.startToken = pageToken
   }
 
-  // biome-ignore lint/suspicious/noThenProperty: awaiting a listing gives its first page, by design.
+  // Awaiting a listing gives its first page, by design.
+  // oxlint-disable-next-line unicorn/no-thenable
   public then<Fulfilled = Page, Rejected = never>(
     onFulfilled?: ((page: Page) => Fulfilled | PromiseLike<Fulfilled>) | null,
     onRejected?: ((reason: unknown) => Rejected | PromiseLike<Rejected>) | null

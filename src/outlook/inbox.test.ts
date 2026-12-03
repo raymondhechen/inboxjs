@@ -26,6 +26,9 @@ const graphMessage = (id: string, extra: Partial<GraphMessage> = {}): GraphMessa
   ...extra
 })
 
+const deltaUrl = (token: string) =>
+  `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=${token}`
+
 const graphPath = (request: FakeRequest) => request.url.pathname.replace('/v1.0/', '')
 
 const createInbox = (handler: (request: FakeRequest) => Response | Promise<Response>, hooks = {}) => {
@@ -284,9 +287,6 @@ describe('sending', () => {
 })
 
 describe('sync', () => {
-  const deltaUrl = (token: string) =>
-    `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=${token}`
-
   test('starts from now, remembering mail already there', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') })
     try {

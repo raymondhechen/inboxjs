@@ -25,7 +25,7 @@ export const gmailError = (status: number, message: string, reason?: string) =>
 export const createFakeFetch = (handler: (request: FakeRequest) => Response | Promise<Response>) => {
   const requests: FakeRequest[] = []
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = new URL(String(input))
+    const url = new URL(input instanceof Request ? input.url : input)
     const request: FakeRequest = {
       method: init?.method ?? 'GET',
       url,

@@ -8,12 +8,15 @@ You need Node 20 or newer and pnpm (`corepack enable` installs the version this 
 
 ```sh
 pnpm install
-pnpm test           # vitest
-pnpm typecheck      # tsc
-pnpm lint           # biome: formatting and lint
-pnpm format         # biome: fix what it can
+pnpm test           # Vitest
+pnpm typecheck      # TypeScript 7's native compiler, through oxlint
+pnpm lint           # oxlint (type-aware rules) and an oxfmt format check
+pnpm format         # oxfmt: format everything
+pnpm build          # tsdown: ESM, CommonJS and type declarations in dist/
 pnpm check:package  # build, then check the published exports and types (publint, attw)
 ```
+
+The toolchain is the VoidZero one: oxlint, oxfmt, tsdown (Rolldown) and Vitest, with TypeScript 7 for types. Every check runs in about a second.
 
 The tests run against a fake `fetch`. You don't need a Gmail or Outlook account to work on inboxjs.
 
@@ -42,7 +45,7 @@ Each provider implements the `Inbox` interface in `src/types.ts`. Features only 
 - **No new runtime dependencies** without discussing it in an issue first. inboxjs runs on edge runtimes, so code uses web APIs (`fetch`, `TextDecoder`, `atob`), not Node-only ones.
 - **Test the behavior.** A bug fix comes with a test that fails without it. Tests go next to the code (`foo.ts`, `foo.test.ts`) and use the fake fetch in `src/test/helpers.ts`.
 
-Formatting and lint are Biome's job. `pnpm format` before you push.
+Formatting is oxfmt's job and lint is oxlint's: run `pnpm format` and `pnpm lint` before you push. Markdown is not auto-formatted, because changesets and issue templates start with YAML frontmatter that formatters have broken.
 
 ## Versioning
 
@@ -92,7 +95,7 @@ If your change to `src/` doesn't affect users (tests, comments, internal refacto
 
 - One change per pull request, with a description of what changes for users and why.
 - Fill in the template's checklist.
-- CI runs lint, typecheck and tests on Node 20, 22 and 24, checks the package's exports and types, and checks for a changeset.
+- CI runs Lint, Typecheck, Test (on Node 20, 22 and 24), Package (the published exports and types) and Changeset as separate checks.
 
 ## Releasing (maintainers)
 

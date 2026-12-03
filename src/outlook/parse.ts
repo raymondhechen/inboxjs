@@ -57,16 +57,14 @@ export const parseOutlookMessage = (
     ...parseOutlookSummary(message),
     text: isHtml ? htmlToText(content, { includeLinkUrls }) : content.trim(),
     html: isHtml ? content : null,
-    attachments: (message.attachments ?? []).map(
-      (attachment): Attachment => ({
-        emailId: message.id,
-        id: attachment.id,
-        filename: attachment.name || null,
-        mimeType: attachment.contentType?.toLowerCase() || 'application/octet-stream',
-        size: attachment.size ?? 0,
-        contentId: attachment.contentId ?? null,
-        isInline: attachment.isInline ?? false
-      })
-    )
+    attachments: (message.attachments ?? []).map((attachment): Attachment => ({
+      emailId: message.id,
+      id: attachment.id,
+      filename: attachment.name || null,
+      mimeType: attachment.contentType?.toLowerCase() || 'application/octet-stream',
+      size: attachment.size ?? 0,
+      contentId: attachment.contentId ?? null,
+      isInline: attachment.isInline ?? false
+    }))
   }
 }

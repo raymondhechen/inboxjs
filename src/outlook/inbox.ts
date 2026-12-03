@@ -440,7 +440,7 @@ export class OutlookInbox implements Inbox {
       id: threadId,
       emails: messages
         .map((message) => this.parse(message))
-        .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
+        .toSorted((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
     }
   }
 

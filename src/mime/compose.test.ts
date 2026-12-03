@@ -32,7 +32,7 @@ describe('buildMimeMessage', () => {
     expect(entityHeader(entity, 'Content-Type')).toBe('text/plain; charset=utf-8')
     expect(new TextDecoder().decode(decodeEntityBody(entity))).toBe('Hi Ann')
     // Every byte is ASCII, so the string length is the byte size Gmail checks.
-    expect([...mime].every((char) => char.charCodeAt(0) < 0x80)).toBe(true)
+    expect(/^[\t\n\r -~]*$/.test(mime)).toBe(true)
   })
 
   test('text and HTML become one alternative, and the parser reads the body once', () => {
