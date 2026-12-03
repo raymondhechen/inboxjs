@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "env": { "builtin": true },
+  "ignorePatterns": ["dist", "node_modules"],
+  "rules": {
+    // Paging, upload chunks and label creation must run in order.
+    "eslint/no-await-in-loop": "off",
+    // Provider JSON is typed at the boundary where it is read; a runtime
+    // validator for every Gmail and Graph shape would cost more than it catches.
+    "typescript/no-unsafe-type-assertion": "off"
+  }
+}
