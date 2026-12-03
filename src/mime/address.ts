@@ -91,9 +91,7 @@ const parseMailbox = (segment: string): EmailAddress | null => {
   const angleEnd = segment.indexOf('>', angleStart)
   if (angleStart !== -1 && angleEnd !== -1) {
     const email = segment.slice(angleStart + 1, angleEnd).trim()
-    const name = decodeEncodedWords(
-      unquote(segment.slice(0, angleStart).replace(COMMENT, ''))
-    ).trim()
+    const name = decodeEncodedWords(unquote(segment.slice(0, angleStart).replace(COMMENT, ''))).trim()
     return email.includes('@') ? { name: name || null, email } : null
   }
 
@@ -149,9 +147,10 @@ export const toAddresses = (recipients: Recipients | undefined): EmailAddress[] 
   if (recipients === undefined) {
     return []
   }
-  const items = typeof recipients === 'string' || !Array.isArray(recipients)
-    ? [recipients as string | EmailAddress]
-    : (recipients as readonly (string | EmailAddress)[])
+  const items =
+    typeof recipients === 'string' || !Array.isArray(recipients)
+      ? [recipients as string | EmailAddress]
+      : (recipients as readonly (string | EmailAddress)[])
   return items.flatMap((item) => {
     if (typeof item !== 'string') {
       return [{ name: item.name ?? null, email: item.email.trim() }]

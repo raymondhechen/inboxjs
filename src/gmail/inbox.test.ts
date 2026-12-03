@@ -7,20 +7,17 @@ import {
   createFakeFetch,
   decodeRaw,
   entityHeader,
+  type FakeRequest,
   gmailError,
   json,
   parseMime,
-  textMessage,
-  type FakeRequest
+  textMessage
 } from '../test/helpers'
 import type { GmailMessage } from './api'
 import { gmail } from './inbox'
-import { parseGmailPushNotification } from './push'
+import { parseGmailNotification } from './push'
 
-const createInbox = (
-  handler: (request: FakeRequest) => Response | Promise<Response>,
-  hooks = {}
-) => {
+const createInbox = (handler: (request: FakeRequest) => Response | Promise<Response>, hooks = {}) => {
   const { fetch, requests } = createFakeFetch(handler)
   return { inbox: gmail({ accessToken: 'token', fetch, hooks, retry: false }), requests }
 }
@@ -48,7 +45,7 @@ describe('search', () => {
 
     expect(page.emails.map(({ id }) => id)).toEqual(['a', 'b'])
     expect(page.nextPageToken).toBe('page-2')
-    expect(onEmailSkipped).toHaveBeenCalledWith({ emailId: 'gone', reason: 'deleted' })
+    expect(onEmailSkipped).toHaveBeenCalledWith({ emailId: 'gone' })
     const list = requests[0]!
     expect(Object.fromEntries(list.url.searchParams)).toEqual({
       q: 'from:ann@example.com is:unread',
@@ -67,20 +64,58 @@ describe('search', () => {
     expect(requests[1]!.url.searchParams.get('format')).toBe('metadata')
   })
 
-  test('searchAll pages until the limit', async () => {
-    let page = 0
-    const { inbox } = createInbox((request) => {
+  test('iterating a search walks every page, and stops fetching when the loop stops', async () => {
+    const { inbox, requests } = createInbox((request) => {
       if (request.path === 'messages') {
-        page++
-        return json({ messages: [{ id: `p${page}a` }, { id: `p${page}b` }], nextPageToken: `t${page}` })
+        const page = Number(request.url.searchParams.get('pageToken') ?? '1')
+        return json({
+          messages: [{ id: `p${page}a` }, { id: `p${page}b` }],
+          nextPageToken: page < 3 ? String(page + 1) : undefined
+        })
       }
       return json(textMessage({ id: request.path.split('/')[1]! }))
     })
     const ids: string[] = []
-    for await (const email of inbox.searchAll({ limit: 3 })) {
+    for await (const email of inbox.search({ limit: 2 })) {
       ids.push(email.id)
     }
-    expect(ids).toEqual(['p1a', 'p1b', 'p2a'])
+    expect(ids).toEqual(['p1a', 'p1b', 'p2a', 'p2b', 'p3a', 'p3b'])
+
+    requests.length = 0
+    for await (const email of inbox.search({ limit: 2 })) {
+      if (email.id === 'p1b') {
+        break
+      }
+    }
+    expect(requests.filter(({ path }) => path === 'messages')).toHaveLength(1)
+  })
+
+  test('nothing is fetched until the search is awaited or iterated, and awaiting then iterating reuses page one', async () => {
+    const { inbox, requests } = createInbox((request) =>
+      request.path === 'messages' ? json({ messages: [{ id: 'a' }] }) : json(textMessage({ id: 'a' }))
+    )
+    const search = inbox.search()
+    expect(requests).toHaveLength(0)
+    const page = await search
+    expect(page.emails.map(({ id }) => id)).toEqual(['a'])
+    const ids: string[] = []
+    for await (const email of search) {
+      ids.push(email.id)
+    }
+    expect(ids).toEqual(['a'])
+    expect(requests).toHaveLength(2)
+  })
+
+  test('labels come back as names, read once per inbox', async () => {
+    const { inbox, requests } = createInbox((request) => {
+      if (request.path === 'labels') {
+        return json({ labels: [{ id: 'Label_7', name: 'Receipts', type: 'user' }] })
+      }
+      return json(textMessage({ id: request.path.split('/')[1]!, labelIds: ['INBOX', 'Label_7'] }))
+    })
+    expect((await inbox.get('a')).labels).toEqual(['INBOX', 'Receipts'])
+    expect((await inbox.get('b')).labels).toEqual(['INBOX', 'Receipts'])
+    expect(requests.filter(({ path }) => path === 'labels')).toHaveLength(1)
   })
 
   test('refuses a page size Gmail would reject', async () => {
@@ -123,7 +158,10 @@ describe('sync', () => {
             {
               id: '502',
               messagesAdded: [{ message: { id: 'autosave', threadId: 'd' } }],
-              messagesDeleted: [{ message: { id: 'autosave', threadId: 'd' } }, { message: { id: 'old', threadId: 'o' } }]
+              messagesDeleted: [
+                { message: { id: 'autosave', threadId: 'd' } },
+                { message: { id: 'old', threadId: 'o' } }
+              ]
             }
           ]
         })
@@ -196,7 +234,7 @@ describe('send and reply', () => {
     expect(requests).toHaveLength(0)
   })
 
-  test("replies in the thread to Reply-To, with Re: and the threading headers", async () => {
+  test('replies in the thread to Reply-To, with Re: and the threading headers', async () => {
     const original = textMessage({
       id: 'orig',
       threadId: 'thread-9',
@@ -255,10 +293,14 @@ describe('send and reply', () => {
       if (request.path === 'messages/orig') {
         return json(textMessage({ id: 'orig', subject: 'Re: Plans' }))
       }
+      if (request.path === 'drafts/draft-1') {
+        return json({ id: 'draft-1', message: textMessage({ id: 'm-draft', threadId: 'thread-orig' }) })
+      }
       return json({ id: 'draft-1', message: { id: 'm-draft', threadId: 'thread-orig' } })
     })
-    const draft = await inbox.draftReply('orig', { html: '<p>Maybe</p>' })
-    expect(draft).toEqual({ id: 'draft-1', emailId: 'm-draft', threadId: 'thread-orig' })
+    const draft = await inbox.drafts.reply('orig', { html: '<p>Maybe</p>' })
+    expect(draft.id).toBe('draft-1')
+    expect(draft.email.threadId).toBe('thread-orig')
     expect(requests[0]!.url.searchParams.get('format')).toBe('metadata')
     const create = requests.find(({ path }) => path === 'drafts')!
     const raw = parseMime(decodeRaw(create.body.message.raw))
@@ -278,29 +320,41 @@ describe('send and reply', () => {
 })
 
 describe('labels and moves', () => {
-  test('resolves label names to ids, and system labels without a lookup', async () => {
+  test('adds labels by name, takes emails or ids, and skips the lookup for system labels', async () => {
     const { inbox, requests } = createInbox((request) =>
-      request.path === 'labels'
-        ? json({ labels: [{ id: 'Label_7', name: 'Receipts', type: 'user' }] })
-        : json({})
+      request.path === 'labels' ? json({ labels: [{ id: 'Label_7', name: 'Receipts', type: 'user' }] }) : json({})
     )
-    await inbox.gmail.modifyLabels(['a', 'b'], { add: ['receipts', 'starred'], remove: ['inbox'] })
+    await inbox.addLabels([{ id: 'a' }, 'b'], ['receipts', 'starred'])
     expect(requests.map(({ path }) => path)).toEqual(['labels', 'messages/batchModify'])
-    expect(requests[1]!.body).toEqual({
-      ids: ['a', 'b'],
-      addLabelIds: ['Label_7', 'STARRED'],
-      removeLabelIds: ['INBOX']
-    })
+    expect(requests[1]!.body).toEqual({ ids: ['a', 'b'], addLabelIds: ['Label_7', 'STARRED'], removeLabelIds: [] })
 
     requests.length = 0
-    await inbox.markRead('c')
+    await inbox.markRead({ id: 'c' })
     expect(requests.map(({ path }) => path)).toEqual(['messages/batchModify'])
     expect(requests[0]!.body).toEqual({ ids: ['c'], addLabelIds: [], removeLabelIds: ['UNREAD'] })
   })
 
-  test('an unknown label name is not_found', async () => {
-    const { inbox } = createInbox(() => json({ labels: [] }))
-    await expect(inbox.gmail.modifyLabels('a', { add: ['Nope'] })).rejects.toMatchObject({ code: 'not_found' })
+  test('adding a label that does not exist creates it; removing one is a no-op', async () => {
+    const { inbox, requests } = createInbox((request) => {
+      if (request.path === 'labels' && request.method === 'GET') {
+        return json({ labels: [] })
+      }
+      if (request.path === 'labels') {
+        return json({ id: 'Label_9', name: request.body.name })
+      }
+      return json({})
+    })
+    await inbox.addLabels('a', ['Follow up'])
+    expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET labels',
+      'POST labels',
+      'POST messages/batchModify'
+    ])
+    expect(requests[2]!.body.addLabelIds).toEqual(['Label_9'])
+
+    requests.length = 0
+    await inbox.removeLabels('a', ['Never existed'])
+    expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual(['GET labels'])
   })
 
   test('trash and untrash each email', async () => {
@@ -332,9 +386,7 @@ describe('attachments', () => {
 
   test('reads small attachments from the email and large ones by id', async () => {
     const { inbox, requests } = createInbox((request) =>
-      request.path === 'messages/m1'
-        ? json(withAttachments)
-        : json({ data: bytesToBase64Url(utf8ToBytes('%PDF-1.7')) })
+      request.path === 'messages/m1' ? json(withAttachments) : json({ data: bytesToBase64Url(utf8ToBytes('%PDF-1.7')) })
     )
     const email = await inbox.get('m1')
     const [small, big] = email.attachments
@@ -365,10 +417,9 @@ describe('attachments', () => {
 })
 
 describe('watch and push', () => {
-  test('watch returns a cursor and an expiry', async () => {
+  test('watch returns only its expiry, never a cursor to misuse', async () => {
     const { inbox, requests } = createInbox(() => json({ historyId: '777', expiration: '1764600000000' }))
     expect(await inbox.gmail.watch({ topicName: 'projects/p/topics/gmail' })).toEqual({
-      cursor: '777',
       expiresAt: new Date(1764600000000)
     })
     expect(requests[0]!.body).toEqual({ topicName: 'projects/p/topics/gmail', labelIds: ['INBOX'] })
@@ -376,12 +427,12 @@ describe('watch and push', () => {
 
   test('parses a Pub/Sub push body', () => {
     const data = btoa(JSON.stringify({ emailAddress: 'me@example.com', historyId: 1234 }))
-    expect(parseGmailPushNotification({ message: { data, messageId: '1' } })).toEqual({
+    expect(parseGmailNotification({ message: { data, messageId: '1' } })).toEqual({
       emailAddress: 'me@example.com',
       historyId: '1234'
     })
-    expect(parseGmailPushNotification({ message: { data: 'not json' } })).toBeNull()
-    expect(parseGmailPushNotification(null)).toBeNull()
+    expect(parseGmailNotification({ message: { data: 'not json' } })).toBeNull()
+    expect(parseGmailNotification(null)).toBeNull()
   })
 })
 

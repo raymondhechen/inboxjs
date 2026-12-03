@@ -23,7 +23,12 @@ const quote = (value: string) => {
 
 /** Gmail writes label names with spaces and slashes as hyphens: `Work/Q1 plans` is `work-q1-plans`. */
 const labelTerm = (label: string) =>
-  quote(label.trim().replace(/[\s/]+/g, '-').toLowerCase())
+  quote(
+    label
+      .trim()
+      .replace(/[\s/]+/g, '-')
+      .toLowerCase()
+  )
 
 /** Whole seconds since the epoch. Gmail reads `after:2026/11/01` as midnight Pacific; seconds are exact. */
 const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000)

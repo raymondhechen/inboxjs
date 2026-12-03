@@ -5,18 +5,10 @@ interface GraphErrorBody {
 }
 
 /** Graph and Exchange codes for throttling, including the per-mailbox concurrency limit. */
-const RATE_LIMIT_CODES = new Set([
-  'ApplicationThrottled',
-  'MailboxConcurrency',
-  'TooManyRequests',
-  'ErrorServerBusy'
-])
+const RATE_LIMIT_CODES = new Set(['ApplicationThrottled', 'MailboxConcurrency', 'TooManyRequests', 'ErrorServerBusy'])
 
 /** A mailbox Graph cannot reach: on-premises, inactive, or without an Exchange Online license. */
-const MAILBOX_UNAVAILABLE_CODES = new Set([
-  'MailboxNotEnabledForRESTAPI',
-  'MailboxNotSupportedForRESTAPI'
-])
+const MAILBOX_UNAVAILABLE_CODES = new Set(['MailboxNotEnabledForRESTAPI', 'MailboxNotSupportedForRESTAPI'])
 
 /**
  * A corrupted ("The Id is invalid.") or truncated ("Id is malformed.") id.

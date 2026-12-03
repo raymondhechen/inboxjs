@@ -28,5 +28,4 @@ export const normalizeOutgoing = (email: OutgoingEmail): NormalizedOutgoing => (
   headers: email.headers ?? {}
 })
 
-export const hasRecipients = ({ to, cc, bcc }: NormalizedOutgoing) =>
-  to.length + cc.length + bcc.length > 0
+export const hasRecipients = ({ to, cc, bcc }: NormalizedOutgoing) => to.length + cc.length + bcc.length > 0

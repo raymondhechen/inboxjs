@@ -1,13 +1,8 @@
-import type { Attachment, Email, EmailHeader, EmailSummary } from '../types'
 import { base64ToBytes, decodeCharset } from '../internal/bytes'
 import { parseAddressList } from '../mime/address'
-import {
-  decodeEncodedWords,
-  findHeader,
-  getCharset,
-  getDispositionType
-} from '../mime/headers'
+import { decodeEncodedWords, findHeader, getCharset, getDispositionType } from '../mime/headers'
 import { decodeHtmlEntities, htmlToText } from '../mime/html'
+import type { Attachment, Email, EmailHeader, EmailSummary } from '../types'
 import type { GmailMessage, GmailMessagePart } from './api'
 
 /** Where an attachment's bytes are, kept off the public object. */
@@ -18,8 +13,7 @@ export interface AttachmentSource {
 
 const attachmentSources = new WeakMap<Attachment, AttachmentSource>()
 
-export const getAttachmentSource = (attachment: object) =>
-  attachmentSources.get(attachment as Attachment)
+export const getAttachmentSource = (attachment: object) => attachmentSources.get(attachment as Attachment)
 
 const toHeaders = (part: GmailMessagePart | undefined): EmailHeader[] =>
   (part?.headers ?? []).map(({ name, value }) => ({ name, value }))
@@ -32,13 +26,17 @@ const parseDate = (value: string | undefined) => {
   return Number.isNaN(ms) ? null : new Date(ms)
 }
 
-const stripAngles = (value: string | undefined) =>
-  value?.trim().replace(/^<|>$/g, '') || null
+const stripAngles = (value: string | undefined) => value?.trim().replace(/^<|>$/g, '') || null
 
-export const parseGmailSummary = (message: GmailMessage): EmailSummary => {
+/** Gmail hands out label ids (`Label_12`); this turns one into its name. */
+export type LabelNameOf = (labelId: string) => string
+
+const sameLabel: LabelNameOf = (labelId) => labelId
+
+export const parseGmailSummary = (message: GmailMessage, labelNameOf: LabelNameOf = sameLabel): EmailSummary => {
   const headers = toHeaders(message.payload)
   const header = (name: string) => findHeader(headers, name)
-  const labels = message.labelIds ?? []
+  const labelIds = message.labelIds ?? []
   const sentAt = parseDate(header('Date'))
   const internalDateMs = Number(message.internalDate)
 
@@ -54,19 +52,19 @@ export const parseGmailSummary = (message: GmailMessage): EmailSummary => {
     replyTo: parseAddressList(header('Reply-To')),
     // Gmail stamps internalDate on receipt; the Date header is whatever the
     // sender's clock said.
-    receivedAt: message.internalDate && Number.isFinite(internalDateMs)
-      ? new Date(internalDateMs)
-      : (sentAt ?? new Date(Number.NaN)),
+    receivedAt:
+      message.internalDate && Number.isFinite(internalDateMs)
+        ? new Date(internalDateMs)
+        : (sentAt ?? new Date(Number.NaN)),
     sentAt,
     snippet: decodeHtmlEntities(message.snippet ?? ''),
-    labels,
-    isUnread: labels.includes('UNREAD'),
+    labels: labelIds.map(labelNameOf),
+    isUnread: labelIds.includes('UNREAD'),
     headers
   }
 }
 
-const partHeader = (part: GmailMessagePart, name: string) =>
-  findHeader(toHeaders(part), name)
+const partHeader = (part: GmailMessagePart, name: string) => findHeader(toHeaders(part), name)
 
 const decodePartText = (part: GmailMessagePart) => {
   const data = part.body?.data
@@ -99,11 +97,7 @@ interface Bodies {
  * the same words again from the HTML), so each type comes from the last
  * alternative that has it. Every other multipart concatenates its parts.
  */
-const walkParts = (
-  part: GmailMessagePart,
-  bodies: Bodies,
-  attachments: { part: GmailMessagePart }[]
-) => {
+const walkParts = (part: GmailMessagePart, bodies: Bodies, attachments: { part: GmailMessagePart }[]) => {
   const mimeType = part.mimeType?.toLowerCase() ?? ''
 
   if (mimeType === 'multipart/alternative') {
@@ -159,7 +153,7 @@ const toAttachment = (emailId: string, part: GmailMessagePart): Attachment => {
 
 export const parseGmailMessage = (
   message: GmailMessage,
-  { includeLinkUrls = false }: { includeLinkUrls?: boolean } = {}
+  { includeLinkUrls = false, labelNameOf = sameLabel }: { includeLinkUrls?: boolean; labelNameOf?: LabelNameOf } = {}
 ): Email => {
   const bodies: Bodies = { text: [], html: [] }
   const attachmentParts: { part: GmailMessagePart }[] = []
@@ -170,7 +164,7 @@ export const parseGmailMessage = (
   const plainText = bodies.text.join('\n').trim()
 
   return {
-    ...parseGmailSummary(message),
+    ...parseGmailSummary(message, labelNameOf),
     text: plainText || (html === null ? '' : htmlToText(html, { includeLinkUrls })),
     html,
     attachments: attachmentParts.map(({ part }) => toAttachment(message.id, part))
@@ -178,10 +172,7 @@ export const parseGmailMessage = (
 }
 
 /** Finds a part by id anywhere in a message's part tree. */
-export const findPart = (
-  part: GmailMessagePart | undefined,
-  partId: string
-): GmailMessagePart | undefined => {
+export const findPart = (part: GmailMessagePart | undefined, partId: string): GmailMessagePart | undefined => {
   if (!part) {
     return undefined
   }

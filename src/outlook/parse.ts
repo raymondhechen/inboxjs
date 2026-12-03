@@ -1,5 +1,5 @@
-import type { Attachment, Email, EmailAddress, EmailSummary } from '../types'
 import { htmlToText } from '../mime/html'
+import type { Attachment, Email, EmailAddress, EmailSummary } from '../types'
 import type { GraphMessage, GraphRecipient } from './api'
 
 const toAddress = (recipient: GraphRecipient | null | undefined): EmailAddress | null => {
