@@ -536,7 +536,7 @@ inboxjs follows [Semantic Versioning](https://semver.org). While it's below 1.0,
 
 ## Contributing
 
-Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, how the code is organized, what makes a good change, and how to add a changeset. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, how the code is organized, what makes a good change, and how to add a changeset.
 
 ## License
 

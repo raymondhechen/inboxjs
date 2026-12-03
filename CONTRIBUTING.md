@@ -45,7 +45,7 @@ Each provider implements the `Inbox` interface in `src/types.ts`. Features only 
 - **No new runtime dependencies** without discussing it in an issue first. inboxjs runs on edge runtimes, so code uses web APIs (`fetch`, `TextDecoder`, `atob`), not Node-only ones.
 - **Test the behavior.** A bug fix comes with a test that fails without it. Tests go next to the code (`foo.ts`, `foo.test.ts`) and use the fake fetch in `src/test/helpers.ts`.
 
-Formatting is oxfmt's job and lint is oxlint's: run `pnpm format` and `pnpm lint` before you push. Markdown is not auto-formatted, because changesets and issue templates start with YAML frontmatter that formatters have broken.
+Formatting is oxfmt's job and lint is oxlint's: run `pnpm format` and `pnpm lint` before you push. Markdown is not auto-formatted, because changesets start with YAML frontmatter that formatters have broken.
 
 ## Versioning
 
@@ -94,7 +94,6 @@ If your change to `src/` doesn't affect users (tests, comments, internal refacto
 ## Pull requests
 
 - One change per pull request, with a description of what changes for users and why.
-- Fill in the template's checklist.
 - CI runs Lint, Typecheck, Test (on Node 20, 22 and 24), Package (the published exports and types) and Changeset as separate checks.
 
 ## Releasing (maintainers)
