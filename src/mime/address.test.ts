@@ -10,9 +10,7 @@ describe('parseAddressList', () => {
   })
 
   test('reads unquoted names, escaped quotes and comment names', () => {
-    expect(
-      parseAddressList('Ann Lee <ann@x.com>, "Say \\"Hi\\"" <hi@x.com>, carl@x.com (Carl)')
-    ).toEqual([
+    expect(parseAddressList('Ann Lee <ann@x.com>, "Say \\"Hi\\"" <hi@x.com>, carl@x.com (Carl)')).toEqual([
       { name: 'Ann Lee', email: 'ann@x.com' },
       { name: 'Say "Hi"', email: 'hi@x.com' },
       { name: 'Carl', email: 'carl@x.com' }
@@ -29,9 +27,7 @@ describe('parseAddressList', () => {
   })
 
   test('decodes encoded-word names', () => {
-    expect(parseAddressList('=?UTF-8?B?Sm9zw6k=?= <jose@x.com>')).toEqual([
-      { name: 'José', email: 'jose@x.com' }
-    ])
+    expect(parseAddressList('=?UTF-8?B?Sm9zw6k=?= <jose@x.com>')).toEqual([{ name: 'José', email: 'jose@x.com' }])
   })
 
   test('gives an empty list for missing headers', () => {
@@ -43,12 +39,8 @@ describe('parseAddressList', () => {
 describe('formatAddress', () => {
   test('quotes names with specials and encodes non-ASCII names', () => {
     expect(formatAddress({ name: 'Ann Lee', email: 'ann@x.com' })).toBe('Ann Lee <ann@x.com>')
-    expect(formatAddress({ name: 'Doe, Jane', email: 'jane@x.com' })).toBe(
-      '"Doe, Jane" <jane@x.com>'
-    )
-    expect(formatAddress({ name: 'José', email: 'jose@x.com' })).toBe(
-      '=?UTF-8?B?Sm9zw6k=?= <jose@x.com>'
-    )
+    expect(formatAddress({ name: 'Doe, Jane', email: 'jane@x.com' })).toBe('"Doe, Jane" <jane@x.com>')
+    expect(formatAddress({ name: 'José', email: 'jose@x.com' })).toBe('=?UTF-8?B?Sm9zw6k=?= <jose@x.com>')
   })
 
   test('refuses addresses and names that would break the header', () => {
@@ -63,9 +55,7 @@ describe('formatAddress', () => {
 
 describe('toAddresses', () => {
   test('accepts strings, objects, lists and header-style strings', () => {
-    expect(
-      toAddresses(['Ann <ann@x.com>, bob@y.com', { name: null, email: 'c@z.com' }])
-    ).toEqual([
+    expect(toAddresses(['Ann <ann@x.com>, bob@y.com', { name: null, email: 'c@z.com' }])).toEqual([
       { name: 'Ann', email: 'ann@x.com' },
       { name: null, email: 'bob@y.com' },
       { name: null, email: 'c@z.com' }

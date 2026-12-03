@@ -18,10 +18,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
  * headings in the sender's own casing (html-to-text uppercases them by
  * default). Link URLs are left out unless asked for.
  */
-export const htmlToText = (
-  html: string,
-  { includeLinkUrls = false }: { includeLinkUrls?: boolean } = {}
-) =>
+export const htmlToText = (html: string, { includeLinkUrls = false }: { includeLinkUrls?: boolean } = {}) =>
   convert(html, {
     wordwrap: false,
     limits: {
@@ -32,9 +29,7 @@ export const htmlToText = (
       { selector: 'img', format: 'skip' },
       {
         selector: 'a',
-        options: includeLinkUrls
-          ? { hideLinkHrefIfSameAsText: true }
-          : { ignoreHref: true }
+        options: includeLinkUrls ? { hideLinkHrefIfSameAsText: true } : { ignoreHref: true }
       },
       ...HEADINGS.map((selector) => ({ selector, options: { uppercase: false } }))
     ]
@@ -56,12 +51,9 @@ const NAMED_ENTITIES: Record<string, string> = {
 export const decodeHtmlEntities = (text: string) =>
   text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, body: string) => {
     if (body.startsWith('#')) {
-      const codePoint = body[1]?.toLowerCase() === 'x'
-        ? Number.parseInt(body.slice(2), 16)
-        : Number.parseInt(body.slice(1), 10)
-      return Number.isFinite(codePoint) && codePoint <= 0x10ffff
-        ? String.fromCodePoint(codePoint)
-        : entity
+      const codePoint =
+        body[1]?.toLowerCase() === 'x' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10)
+      return Number.isFinite(codePoint) && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
     }
     return NAMED_ENTITIES[body.toLowerCase()] ?? entity
   })

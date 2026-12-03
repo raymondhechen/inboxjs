@@ -1,12 +1,12 @@
-export { InboxError, isInboxError, type InboxErrorCode } from './errors'
-export type * from './types'
-export type { InboxAuth, RefreshedTokens } from './internal/oauth'
-export type { InboxRequest } from './internal/transport'
-
-export { gmail, GmailInbox, GmailApi, type GmailInit } from './gmail/inbox'
-export { parseGmailPushNotification, type GmailPushNotification } from './gmail/push'
+export { InboxError, type InboxErrorCode, isInboxError } from './errors'
 export type * from './gmail/api'
-
-export { outlook, OutlookInbox, OutlookApi, type OutlookInit } from './outlook/inbox'
-export { parseOutlookNotifications, type OutlookNotification } from './outlook/notifications'
+export { type GmailApi, type GmailInbox, type GmailInit, gmail } from './gmail/inbox'
+export { type GmailNotification, parseGmailNotification } from './gmail/push'
+export type { InboxAuth, RefreshedTokens } from './internal/oauth'
+export type { Paginated } from './internal/paginated'
+export type { InboxRequest } from './internal/transport'
 export type * from './outlook/api'
+
+export { type OutlookApi, type OutlookInbox, type OutlookInit, outlook } from './outlook/inbox'
+export { type OutlookNotification, parseOutlookNotifications } from './outlook/notifications'
+export type * from './types'

@@ -18,19 +18,14 @@ export const bytesToUtf8 = (bytes: Uint8Array) => utf8Decoder.decode(bytes)
 export const bytesToBase64 = (bytes: Uint8Array) => {
   let binary = ''
   for (let start = 0; start < bytes.length; start += BINARY_STRING_CHUNK_BYTES) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(start, start + BINARY_STRING_CHUNK_BYTES)
-    )
+    binary += String.fromCharCode(...bytes.subarray(start, start + BINARY_STRING_CHUNK_BYTES))
   }
   return btoa(binary)
 }
 
 /** URL-safe base64 without padding, as Gmail's `raw` field expects. */
 export const bytesToBase64Url = (bytes: Uint8Array) =>
-  bytesToBase64(bytes)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
+  bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
 /**
  * Decodes standard or URL-safe base64, padded or not. Gmail sends bodies and

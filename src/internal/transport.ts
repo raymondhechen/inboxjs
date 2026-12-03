@@ -150,8 +150,7 @@ export class HttpTransport {
     if (signal?.aborted || attempt >= this.maxAttempts || !(error instanceof InboxError)) {
       return null
     }
-    const retryable =
-      error.code === 'rate_limited' || (idempotent && error.code === 'unavailable')
+    const retryable = error.code === 'rate_limited' || (idempotent && error.code === 'unavailable')
     if (!retryable) {
       return null
     }
@@ -207,11 +206,9 @@ export class HttpTransport {
           token = fresher
           continue
         }
-        throw new InboxError(
-          'unauthorized',
-          `${providerName} refused the access token and there is no fresher one`,
-          { status: 401 }
-        )
+        throw new InboxError('unauthorized', `${providerName} refused the access token and there is no fresher one`, {
+          status: 401
+        })
       }
       if (!response.ok) {
         throw await toError(response)

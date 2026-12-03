@@ -20,14 +20,9 @@ export const json = (
   })
 
 export const gmailError = (status: number, message: string, reason?: string) =>
-  json(
-    { error: { code: status, message, errors: reason ? [{ reason, message }] : [] } },
-    { status }
-  )
+  json({ error: { code: status, message, errors: reason ? [{ reason, message }] : [] } }, { status })
 
-export const createFakeFetch = (
-  handler: (request: FakeRequest) => Response | Promise<Response>
-) => {
+export const createFakeFetch = (handler: (request: FakeRequest) => Response | Promise<Response>) => {
   const requests: FakeRequest[] = []
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input))
@@ -105,8 +100,7 @@ export const parseMime = (raw: string): ParsedEntity => {
       const colon = line.indexOf(':')
       return { name: line.slice(0, colon), value: line.slice(colon + 1).trim() }
     })
-  const contentType =
-    headers.find((header) => header.name.toLowerCase() === 'content-type')?.value ?? ''
+  const contentType = headers.find((header) => header.name.toLowerCase() === 'content-type')?.value ?? ''
   const boundary = /boundary="([^"]+)"/.exec(contentType)?.[1]
   if (!boundary) {
     return { headers, body, parts: [] }
@@ -115,17 +109,14 @@ export const parseMime = (raw: string): ParsedEntity => {
   return {
     headers,
     body: '',
-    parts: sections
-      .slice(1, -1)
-      .map((section) => parseMime(section.replace(/^\r\n/, '').replace(/\r\n$/, '')))
+    parts: sections.slice(1, -1).map((section) => parseMime(section.replace(/^\r\n/, '').replace(/\r\n$/, '')))
   }
 }
 
 export const entityHeader = (entity: ParsedEntity, name: string) =>
   entity.headers.find((header) => header.name.toLowerCase() === name.toLowerCase())?.value
 
-export const decodeEntityBody = (entity: ParsedEntity) =>
-  base64ToBytes(entity.body.replace(/\r\n/g, ''))
+export const decodeEntityBody = (entity: ParsedEntity) => base64ToBytes(entity.body.replace(/\r\n/g, ''))
 
 const filenameOf = (entity: ParsedEntity) => {
   const disposition = entityHeader(entity, 'Content-Disposition') ?? ''
@@ -146,9 +137,7 @@ export const toGmailPart = (entity: ParsedEntity, partId = ''): GmailMessagePart
       filename: '',
       headers: entity.headers,
       body: { size: 0 },
-      parts: entity.parts.map((part, index) =>
-        toGmailPart(part, partId === '' ? String(index) : `${partId}.${index}`)
-      )
+      parts: entity.parts.map((part, index) => toGmailPart(part, partId === '' ? String(index) : `${partId}.${index}`))
     }
   }
   const bytes = decodeEntityBody(entity)

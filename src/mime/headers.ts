@@ -1,15 +1,11 @@
 import { InboxError } from '../errors'
-import type { EmailHeader } from '../types'
 import { base64ToBytes, bytesToBase64, decodeCharset, utf8ToBytes } from '../internal/bytes'
+import type { EmailHeader } from '../types'
 
 /** Case-insensitive: providers and senders spell header names differently. */
-export const findHeader = (
-  headers: readonly EmailHeader[] | undefined,
-  name: string
-) => {
+export const findHeader = (headers: readonly EmailHeader[] | undefined, name: string) => {
   const lowerName = name.toLowerCase()
-  return headers?.find((header) => header.name.toLowerCase() === lowerName)
-    ?.value
+  return headers?.find((header) => header.name.toLowerCase() === lowerName)?.value
 }
 
 const ENCODED_WORD = /=\?([^?\s]+)\?([BbQq])\?([^?\s]*)\?=/g
@@ -32,9 +28,7 @@ const decodeQuotedPrintableWord = (text: string) => {
 
 const decodeWordBytes = (encoding: string, text: string) => {
   try {
-    return encoding.toUpperCase() === 'B'
-      ? base64ToBytes(text)
-      : decodeQuotedPrintableWord(text)
+    return encoding.toUpperCase() === 'B' ? base64ToBytes(text) : decodeQuotedPrintableWord(text)
   } catch {
     return null
   }
@@ -114,10 +108,7 @@ const ENCODED_WORD_MAX_BYTES = 45
  */
 export const assertSingleLine = (label: string, value: string) => {
   if (/[\r\n]/.test(value)) {
-    throw new InboxError(
-      'invalid_request',
-      `${label} must not contain line breaks`
-    )
+    throw new InboxError('invalid_request', `${label} must not contain line breaks`)
   }
 }
 

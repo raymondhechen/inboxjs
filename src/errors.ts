@@ -64,8 +64,5 @@ export class InboxError extends Error {
 }
 
 /** Whether `error` is an `InboxError`, optionally with the given code. */
-export const isInboxError = (
-  error: unknown,
-  code?: InboxErrorCode
-): error is InboxError =>
+export const isInboxError = (error: unknown, code?: InboxErrorCode): error is InboxError =>
   error instanceof InboxError && (code === undefined || error.code === code)

@@ -211,8 +211,7 @@ const refreshingTokens = (
 
   return {
     getToken: async () => {
-      const expiresSoon =
-        expiresAtMs !== null && expiresAtMs - Date.now() < REFRESH_BEFORE_EXPIRY_MS
+      const expiresSoon = expiresAtMs !== null && expiresAtMs - Date.now() < REFRESH_BEFORE_EXPIRY_MS
       if (token === null || expiresSoon) {
         return await refresh()
       }
@@ -230,11 +229,7 @@ const refreshingTokens = (
   }
 }
 
-export const createTokenSource = (
-  auth: InboxAuth,
-  endpoint: TokenEndpoint,
-  fetchImpl: typeof fetch
-): TokenSource => {
+export const createTokenSource = (auth: InboxAuth, endpoint: TokenEndpoint, fetchImpl: typeof fetch): TokenSource => {
   if ('refreshToken' in auth && typeof auth.refreshToken === 'string') {
     return refreshingTokens(auth, endpoint, fetchImpl)
   }
@@ -244,8 +239,5 @@ export const createTokenSource = (
   if ('accessToken' in auth && typeof auth.accessToken === 'string' && auth.accessToken) {
     return staticTokens(auth.accessToken)
   }
-  throw new InboxError(
-    'invalid_request',
-    'Pass accessToken, getAccessToken, or clientId with refreshToken'
-  )
+  throw new InboxError('invalid_request', 'Pass accessToken, getAccessToken, or clientId with refreshToken')
 }

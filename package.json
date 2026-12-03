@@ -1,6 +1,6 @@
 {
   "name": "inboxjs",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "One email SDK for Gmail and Outlook: clean parsed emails, sending with attachments, and sync, with each provider's rate limits, token refresh and gotchas handled for you.",
   "keywords": [
     "gmail",
@@ -13,6 +13,10 @@
     "sdk"
   ],
   "license": "MIT",
+  "homepage": "https://github.com/raymondhechen/inboxjs#readme",
+  "bugs": {
+    "url": "https://github.com/raymondhechen/inboxjs/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/raymondhechen/inboxjs.git"
@@ -40,18 +44,30 @@
   "engines": {
     "node": ">=20"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepublishOnly": "pnpm run typecheck && pnpm run test && pnpm run build"
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check:package": "pnpm run build && publint && attw --pack . --profile node16",
+    "changeset": "changeset",
+    "release": "pnpm run build && changeset publish"
   },
   "dependencies": {
     "html-to-text": "^10.0.1"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@biomejs/biome": "^2.6.9",
+    "@changesets/changelog-github": "^2.0.0",
+    "@changesets/cli": "^3.1.0",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^26.6.11",
+    "publint": "^0.3.25",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

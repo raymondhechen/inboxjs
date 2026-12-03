@@ -30,9 +30,7 @@ const RETRY_AFTER_IN_MESSAGE = /Retry after (\S+)/
 const parseRetryAt = (retryAfterHeader: string | null, message: string) => {
   if (retryAfterHeader) {
     const seconds = Number(retryAfterHeader)
-    const at = Number.isFinite(seconds)
-      ? Date.now() + seconds * 1000
-      : Date.parse(retryAfterHeader)
+    const at = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(retryAfterHeader)
     if (!Number.isNaN(at)) {
       return new Date(at)
     }
@@ -55,9 +53,7 @@ const isRateLimit = (status: number, body: GoogleErrorBody, reasons: string[]) =
   const message = body.error?.message?.toLowerCase() ?? ''
   return (
     status === 403 &&
-    (message.includes('rate limit') ||
-      message.includes('quota') ||
-      message.includes('too many concurrent requests'))
+    (message.includes('rate limit') || message.includes('quota') || message.includes('too many concurrent requests'))
   )
 }
 
@@ -66,9 +62,7 @@ export const gmailErrorFromResponse = async (response: Response) => {
   const { status } = response
   const body = ((await response.json().catch(() => null)) ?? {}) as GoogleErrorBody
   const message = body.error?.message ?? `Gmail answered ${status}`
-  const reasons = (body.error?.errors ?? []).flatMap(({ reason }) =>
-    reason ? [reason] : []
-  )
+  const reasons = (body.error?.errors ?? []).flatMap(({ reason }) => (reason ? [reason] : []))
   const reason = reasons[0] ?? body.error?.status ?? null
   const lowerMessage = message.toLowerCase()
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { gmailErrorFromResponse } from '../gmail/errors'
-import { createFakeFetch, gmailError, json, type FakeRequest } from '../test/helpers'
+import { createFakeFetch, type FakeRequest, gmailError, json } from '../test/helpers'
 import type { InboxHooks } from '../types'
 import { createTokenSource, type InboxAuth } from './oauth'
 import { HttpTransport } from './transport'
@@ -51,10 +51,9 @@ describe('retries', () => {
   test('a read is retried through a 503 and reports each retry', async () => {
     const onRetry = vi.fn()
     let calls = 0
-    const { transport } = createTransport(
-      () => (++calls < 3 ? gmailError(503, 'Backend Error') : json({ ok: true })),
-      { hooks: { onRetry } }
-    )
+    const { transport } = createTransport(() => (++calls < 3 ? gmailError(503, 'Backend Error') : json({ ok: true })), {
+      hooks: { onRetry }
+    })
     const { value } = (await settle(transport.request({ operation: 'messages.get', path: 'messages/a' }))) as {
       value: unknown
     }
@@ -258,7 +257,10 @@ describe('tokens', () => {
     const { transport } = createTransport(
       () => {
         refreshes++
-        return json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, { status: 400 })
+        return json(
+          { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' },
+          { status: 400 }
+        )
       },
       { auth: { clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh' } }
     )
@@ -290,9 +292,7 @@ describe('tokens', () => {
   })
 
   test('your own token store is asked to force a refresh after a 401', async () => {
-    const getAccessToken = vi.fn(({ forceRefresh }: { forceRefresh: boolean }) =>
-      forceRefresh ? 'fresh' : 'stale'
-    )
+    const getAccessToken = vi.fn(({ forceRefresh }: { forceRefresh: boolean }) => (forceRefresh ? 'fresh' : 'stale'))
     const { transport } = createTransport(
       (request) =>
         request.headers.get('authorization') === 'Bearer fresh' ? json({ ok: true }) : gmailError(401, 'Invalid'),

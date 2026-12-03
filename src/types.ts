@@ -1,3 +1,5 @@
+import type { Paginated } from './internal/paginated'
+
 export interface EmailAddress {
   /** The display name, or null when the address has none. */
   name: string | null
@@ -12,7 +14,7 @@ export interface EmailHeader {
 export interface Attachment {
   /** The email this attachment belongs to. */
   emailId: string
-  /** The attachment's part id: stable for as long as the email exists. */
+  /** Stable for as long as the email exists. */
   id: string
   /** The file name the sender gave, or null when they gave none. */
   filename: string | null
@@ -44,12 +46,15 @@ export interface EmailSummary {
   sentAt: Date | null
   /** The provider's short preview of the body, as plain text. */
   snippet: string
-  /** Gmail: label ids, such as `INBOX`, `UNREAD` or `Label_12`. Outlook: category names. */
+  /**
+   * Label names. Gmail includes its system labels (`INBOX`, `UNREAD`,
+   * `CATEGORY_PROMOTIONS`); Outlook's are its categories.
+   */
   labels: string[]
   isUnread: boolean
   /**
    * Every header, in order, as the provider returned them. Outlook returns
-   * headers only for received mail, and none in `summary` results.
+   * headers only for received mail, and none in summaries.
    */
   headers: EmailHeader[]
 }
@@ -65,6 +70,9 @@ export interface Email extends EmailSummary {
   attachments: Attachment[]
 }
 
+/** An email, or just its id. */
+export type EmailRef = string | { id: string }
+
 export interface EmailThread {
   id: string
   /** Oldest first. */
@@ -73,8 +81,23 @@ export interface EmailThread {
 
 export interface EmailPage<T extends EmailSummary = Email> {
   emails: T[]
-  /** Pass to the next `search` for the following page; null on the last page. */
+  /** Pass to the next `search` as `pageToken`; null on the last page. */
   nextPageToken: string | null
+}
+
+export interface Draft {
+  id: string
+  email: Email
+}
+
+export interface DraftPage {
+  drafts: Draft[]
+  nextPageToken: string | null
+}
+
+export interface Label {
+  id: string
+  name: string
 }
 
 /** One address, an array of them, or a header-style list like `"Ann <a@x.com>, b@y.com"`. */
@@ -123,33 +146,53 @@ export interface SentEmail {
   threadId: string
 }
 
-export interface DraftRef {
-  id: string
-  emailId: string
-  threadId: string
-}
-
-export interface Draft {
-  id: string
-  email: Email
-}
-
-export interface DraftPage {
-  drafts: Draft[]
-  nextPageToken: string | null
-}
-
 export interface RequestOptions {
+  /** Cancels the request, including any wait before a retry. */
   signal?: AbortSignal
 }
 
-export interface ReadOptions extends RequestOptions {
-  /**
-   * Keep link URLs in text converted from HTML, each after its link text in
-   * square brackets. Off by default: tracking links are mostly noise, but a
-   * reader following a confirmation or reset link needs them.
-   */
-  includeLinkUrls?: boolean
+export type Mailbox = 'inbox' | 'sent' | 'drafts' | 'spam' | 'trash' | 'starred' | 'important' | 'anywhere'
+
+export interface SearchOptions extends RequestOptions {
+  /** Raw provider search syntax, combined with the fields below. */
+  query?: string
+  from?: string
+  to?: string
+  subject?: string
+  /** Received at or after this instant. */
+  after?: Date
+  /** Received before this instant. */
+  before?: Date
+  unread?: boolean
+  hasAttachment?: boolean
+  /** A label (Gmail) or category (Outlook) name. */
+  label?: string
+  /** Where to look. Without it, Gmail searches all but spam and trash; Outlook, every folder. */
+  in?: Mailbox
+  /** Emails per page, 1 to 500. Defaults to 25. */
+  limit?: number
+  /** Start from this page, as a previous page's `nextPageToken`. */
+  pageToken?: string
+  /** `summary` leaves out the body and attachments, for lighter lists. Defaults to `full`. */
+  format?: 'full' | 'summary'
+}
+
+export interface SyncOptions extends RequestOptions {
+  /** The cursor from the last sync. Leave it out to get a starting cursor. */
+  cursor?: string | null
+  /** Stop once about this many new emails are found; `hasMore` says when more are waiting. */
+  limit?: number
+}
+
+export interface SyncResult {
+  /** Store this and pass it to the next sync. */
+  cursor: string
+  /** Mail received since the last cursor, oldest first. */
+  emails: Email[]
+  /** Ids of emails deleted since the last cursor (Outlook: removed from the Inbox, which includes moves). */
+  deletedIds: string[]
+  /** Whether `limit` stopped the sync early; sync again with the new cursor for the rest. */
+  hasMore: boolean
 }
 
 export interface RetryOptions {
@@ -164,6 +207,16 @@ export interface RetryOptions {
   maxDelayMs?: number
 }
 
+/** Callbacks for metrics, logs and request budgets. The SDK itself never logs. */
+export interface InboxHooks {
+  /** Runs before every request is sent. Throw to refuse it (a caller-side budget). */
+  beforeRequest?(info: { operation: string }): void | Promise<void>
+  /** Runs before each retry's wait. */
+  onRetry?(info: { operation: string; attempt: number; delayMs: number; error: unknown }): void
+  /** Runs when a listed email was deleted before it could be read, and was left out. */
+  onEmailSkipped?(info: { emailId: string }): void
+}
+
 /** Options every provider takes. */
 export interface InboxOptions {
   /** A `fetch` to send requests with. Defaults to the global one. */
@@ -172,125 +225,49 @@ export interface InboxOptions {
   maxConcurrency?: number
   /** Backoff for refused requests, or false to never retry. */
   retry?: RetryOptions | false
-  /** The default for `includeLinkUrls` on reads. */
+  /**
+   * Keep link URLs in text made from HTML, each after its link text in square
+   * brackets. Off by default: tracking links are mostly noise, but a reader
+   * following a confirmation or reset link needs them.
+   */
   includeLinkUrls?: boolean
   hooks?: InboxHooks
 }
 
-/** Callbacks for metrics, logs and request budgets. The SDK itself never logs. */
-export interface InboxHooks {
-  /** Runs before every request is sent. Throw to refuse it (a caller-side budget). */
-  beforeRequest?(info: { operation: string }): void | Promise<void>
-  /** Runs before each retry's wait. */
-  onRetry?(info: {
-    operation: string
-    attempt: number
-    delayMs: number
-    error: unknown
-  }): void
-  /** Runs when a listed email vanished before it could be read, and was left out. */
-  onEmailSkipped?(info: { emailId: string; reason: 'deleted' }): void
+export interface InboxDrafts {
+  create(email: OutgoingEmail, options?: RequestOptions): Promise<Draft>
+  /** A reply saved as a draft; see `Inbox.reply`. */
+  reply(to: EmailRef, reply: ReplyInput, options?: RequestOptions): Promise<Draft>
+  /** Await it for one page, or iterate it with `for await` for every draft. */
+  list(options?: RequestOptions & { limit?: number; pageToken?: string }): Paginated<Draft, DraftPage>
+  send(draft: Draft | string, options?: RequestOptions): Promise<SentEmail>
+  delete(draft: Draft | string, options?: RequestOptions): Promise<void>
 }
 
-export type Mailbox =
-  | 'inbox'
-  | 'sent'
-  | 'drafts'
-  | 'spam'
-  | 'trash'
-  | 'starred'
-  | 'important'
-  | 'anywhere'
-
-export interface SearchOptions extends ReadOptions {
-  /** Raw provider search syntax, combined with the fields below. */
-  query?: string
-  from?: string
-  to?: string
-  subject?: string
-  /** Received at or after this instant. */
-  after?: Date
-  /** Received before this instant. */
-  before?: Date
-  unread?: boolean
-  hasAttachment?: boolean
-  /** A label name, such as `Receipts` or `Work/Projects`. */
-  label?: string
-  /** Where to look. Without it, everywhere but spam and trash. */
-  in?: Mailbox
-  /** Emails per page, 1 to 500. Defaults to 25. With `searchAll`, the most emails in total. */
-  limit?: number
-  pageToken?: string
-}
-
-export type SearchFormat = 'full' | 'summary'
-
-export interface SyncOptions extends ReadOptions {
-  /** The cursor from the last sync. Leave it out to get a starting cursor. */
-  cursor?: string | null
-  /** The most new emails to return; `hasMore` says when more are waiting. */
-  limit?: number
-  /**
-   * Only return mail the user received: no drafts, chats, spam, trash or mail
-   * they sent (unless they sent it to themselves). Defaults to true. Outlook
-   * syncs the Inbox folder, which only ever holds received mail.
-   */
-  onlyReceived?: boolean
-}
-
-export interface SyncResult {
-  /** Store this and pass it to the next sync. */
-  cursor: string
-  /** New emails since the last cursor, oldest first. */
-  emails: Email[]
-  /** Ids of emails deleted since the last cursor (Outlook: removed from the Inbox, which includes moves). */
-  deletedIds: string[]
-  /** Whether `limit` stopped the sync early; sync again with the new cursor for the rest. */
-  hasMore: boolean
-}
-
-/** What every provider offers. Provider-only features live on the provider's own object. */
+/** What every provider offers. Provider-only features live on `inbox.gmail` or `inbox.outlook`. */
 export interface Inbox {
-  readonly provider: string
+  readonly provider: 'gmail' | 'outlook'
+  readonly drafts: InboxDrafts
   getProfile(options?: RequestOptions): Promise<{ email: string }>
-  search(
-    options: SearchOptions & { format: 'summary' }
-  ): Promise<EmailPage<EmailSummary>>
-  search(options?: SearchOptions & { format?: 'full' }): Promise<EmailPage>
-  searchAll(
-    options: SearchOptions & { format: 'summary' }
-  ): AsyncGenerator<EmailSummary>
-  searchAll(options?: SearchOptions & { format?: 'full' }): AsyncGenerator<Email>
-  get(id: string, options?: ReadOptions): Promise<Email>
-  getThread(id: string, options?: ReadOptions): Promise<EmailThread>
+  /** Await it for one page, or iterate it with `for await` for every match across pages. */
+  search(options: SearchOptions & { format: 'summary' }): Paginated<EmailSummary, EmailPage<EmailSummary>>
+  search(options?: SearchOptions & { format?: 'full' }): Paginated<Email, EmailPage>
+  get(id: string, options?: RequestOptions): Promise<Email>
+  getThread(threadId: string, options?: RequestOptions): Promise<EmailThread>
   send(email: OutgoingEmail, options?: RequestOptions): Promise<SentEmail>
-  reply(
-    to: EmailSummary | string,
-    reply: ReplyInput,
-    options?: RequestOptions
-  ): Promise<SentEmail>
-  createDraft(email: OutgoingEmail, options?: RequestOptions): Promise<DraftRef>
-  draftReply(
-    to: EmailSummary | string,
-    reply: ReplyInput,
-    options?: RequestOptions
-  ): Promise<DraftRef>
-  listDrafts(
-    options?: ReadOptions & { limit?: number; pageToken?: string }
-  ): Promise<DraftPage>
-  sendDraft(id: string, options?: RequestOptions): Promise<SentEmail>
-  deleteDraft(id: string, options?: RequestOptions): Promise<void>
-  markRead(ids: string | readonly string[], options?: RequestOptions): Promise<void>
-  markUnread(
-    ids: string | readonly string[],
+  reply(to: EmailRef, reply: ReplyInput, options?: RequestOptions): Promise<SentEmail>
+  markRead(emails: EmailRef | readonly EmailRef[], options?: RequestOptions): Promise<void>
+  markUnread(emails: EmailRef | readonly EmailRef[], options?: RequestOptions): Promise<void>
+  archive(emails: EmailRef | readonly EmailRef[], options?: RequestOptions): Promise<void>
+  trash(emails: EmailRef | readonly EmailRef[], options?: RequestOptions): Promise<void>
+  untrash(emails: EmailRef | readonly EmailRef[], options?: RequestOptions): Promise<void>
+  listLabels(options?: RequestOptions): Promise<Label[]>
+  addLabels(emails: EmailRef | readonly EmailRef[], labels: readonly string[], options?: RequestOptions): Promise<void>
+  removeLabels(
+    emails: EmailRef | readonly EmailRef[],
+    labels: readonly string[],
     options?: RequestOptions
   ): Promise<void>
-  archive(ids: string | readonly string[], options?: RequestOptions): Promise<void>
-  trash(ids: string | readonly string[], options?: RequestOptions): Promise<void>
-  untrash(ids: string | readonly string[], options?: RequestOptions): Promise<void>
-  downloadAttachment(
-    attachment: Pick<Attachment, 'emailId' | 'id'>,
-    options?: RequestOptions
-  ): Promise<Uint8Array>
+  downloadAttachment(attachment: Pick<Attachment, 'emailId' | 'id'>, options?: RequestOptions): Promise<Uint8Array>
   sync(options?: SyncOptions): Promise<SyncResult>
 }

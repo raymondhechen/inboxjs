@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { bytesToBase64 } from '../internal/bytes'
-import { createFakeFetch, json, type FakeRequest } from '../test/helpers'
+import { createFakeFetch, type FakeRequest, json } from '../test/helpers'
 import type { GraphMessage } from './api'
 import { outlook } from './inbox'
 import { parseOutlookNotifications } from './notifications'
@@ -51,9 +51,7 @@ describe('reading', () => {
       isUnread: true
     })
     expect(requests[0]!.headers.get('prefer')).toBe('IdType="ImmutableId"')
-    expect(requests[0]!.url.searchParams.get('$expand')).toBe(
-      'attachments($select=id,name,contentType,size,isInline)'
-    )
+    expect(requests[0]!.url.searchParams.get('$expand')).toBe('attachments($select=id,name,contentType,size,isInline)')
   })
 
   test('search sends a $filter or a $search and pages by next link', async () => {
@@ -167,10 +165,7 @@ describe('sending', () => {
         isInline: false
       }
     })
-    expect(uploads.map(({ range }) => range)).toEqual([
-      'bytes 0-3276799/5242880',
-      'bytes 3276800-5242879/5242880'
-    ])
+    expect(uploads.map(({ range }) => range)).toEqual(['bytes 0-3276799/5242880', 'bytes 3276800-5242879/5242880'])
     expect(uploads.every(({ auth }) => auth === null)).toBe(true)
     expect(graphPath(requests.at(-1)!)).toBe('me/messages/draft-1/send')
   })
@@ -231,6 +226,47 @@ describe('sending', () => {
     })
   })
 
+  test('a draft comes back with its email, attachments included', async () => {
+    const { inbox, requests } = createInbox((request) =>
+      request.method === 'POST'
+        ? json(graphMessage('draft-1'))
+        : json(
+            graphMessage('draft-1', { attachments: [{ id: 'att', name: 'a.txt', contentType: 'text/plain', size: 2 }] })
+          )
+    )
+    const draft = await inbox.drafts.create({
+      to: 'a@example.com',
+      subject: 'Hi',
+      text: 'x',
+      attachments: [{ filename: 'a.txt', content: 'hi' }]
+    })
+    expect(draft.id).toBe('draft-1')
+    expect(draft.email.attachments.map(({ filename }) => filename)).toEqual(['a.txt'])
+    expect(requests.map((request) => `${request.method} ${graphPath(request)}`)).toEqual([
+      'POST me/messages',
+      'POST me/messages/draft-1/attachments',
+      'GET me/messages/draft-1'
+    ])
+  })
+
+  test('labels are categories: listed from the mailbox, added and removed per email', async () => {
+    const { inbox, requests } = createInbox((request) => {
+      const path = graphPath(request)
+      if (path === 'me/outlook/masterCategories') {
+        return json({ value: [{ id: 'c1', displayName: 'Receipts', color: 'preset0' }] })
+      }
+      if (request.method === 'GET') {
+        return json({ id: 'm1', categories: ['Receipts', 'Todo'] })
+      }
+      return json({})
+    })
+    expect(await inbox.listLabels()).toEqual([{ id: 'c1', name: 'Receipts' }])
+    await inbox.addLabels({ id: 'm1' }, ['receipts', 'Travel'])
+    expect(requests[2]!.body).toEqual({ categories: ['Receipts', 'Todo', 'Travel'] })
+    await inbox.removeLabels('m1', ['TODO'])
+    expect(requests[4]!.body).toEqual({ categories: ['Receipts'] })
+  })
+
   test('archive, trash and untrash move between well-known folders', async () => {
     const { inbox, requests } = createInbox(() => json({}))
     await inbox.archive('a')
@@ -248,7 +284,8 @@ describe('sending', () => {
 })
 
 describe('sync', () => {
-  const deltaUrl = (token: string) => `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=${token}`
+  const deltaUrl = (token: string) =>
+    `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=${token}`
 
   test('starts from now, remembering mail already there', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') })
@@ -366,7 +403,7 @@ describe('notifications', () => {
           subscriptionId: 'sub-1',
           clientState: 'secret',
           changeType: 'created',
-          resource: "Users/u1/Messages/AAMk1",
+          resource: 'Users/u1/Messages/AAMk1',
           resourceData: { id: 'AAMk1' }
         },
         {
@@ -384,9 +421,7 @@ describe('notifications', () => {
   })
 
   test('subscribe watches a folder until the given time', async () => {
-    const { inbox, requests } = createInbox(() =>
-      json({ id: 'sub-1', expirationDateTime: '2026-12-04T00:00:00Z' })
-    )
+    const { inbox, requests } = createInbox(() => json({ id: 'sub-1', expirationDateTime: '2026-12-04T00:00:00Z' }))
     const subscription = await inbox.outlook.subscribe({
       notificationUrl: 'https://example.com/hooks/outlook',
       clientState: 'secret',
@@ -413,7 +448,7 @@ describe('auth', () => {
         : json({ mail: null, userPrincipalName: 'me@contoso.com', displayName: 'Me' })
     )
     const inbox = outlook({ clientId: 'app', refreshToken: 'old', tenant: 'contoso.com', onTokens, fetch })
-    expect(await inbox.getProfile()).toEqual({ email: 'me@contoso.com', name: 'Me' })
+    expect(await inbox.getProfile()).toEqual({ email: 'me@contoso.com' })
     expect(requests[0]!.url.href).toBe('https://login.microsoftonline.com/contoso.com/oauth2/v2.0/token')
     const form = requests[0]!.body as URLSearchParams
     expect(form.get('client_secret')).toBeNull()

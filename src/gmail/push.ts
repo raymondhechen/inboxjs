@@ -1,6 +1,6 @@
 import { base64ToBytes, bytesToUtf8 } from '../internal/bytes'
 
-export interface GmailPushNotification {
+export interface GmailNotification {
   emailAddress: string
   /**
    * The mailbox's history id when Gmail sent the notification. Sync from the
@@ -18,7 +18,7 @@ export interface GmailPushNotification {
  * the push subscription and verify its bearer token before trusting it.
  * @see https://developers.google.com/workspace/gmail/api/guides/push
  */
-export const parseGmailPushNotification = (body: unknown): GmailPushNotification | null => {
+export const parseGmailNotification = (body: unknown): GmailNotification | null => {
   const data = (body as { message?: { data?: unknown } } | null)?.message?.data
   if (typeof data !== 'string') {
     return null
@@ -29,10 +29,7 @@ export const parseGmailPushNotification = (body: unknown): GmailPushNotification
       historyId?: unknown
     }
     const { emailAddress, historyId } = payload
-    if (
-      typeof emailAddress === 'string' &&
-      (typeof historyId === 'string' || typeof historyId === 'number')
-    ) {
+    if (typeof emailAddress === 'string' && (typeof historyId === 'string' || typeof historyId === 'number')) {
       return { emailAddress, historyId: String(historyId) }
     }
   } catch {

@@ -1,6 +1,6 @@
 import { InboxError } from '../errors'
-import type { EmailAddress, OutgoingAttachment } from '../types'
 import { bytesToBase64, utf8ToBytes } from '../internal/bytes'
+import type { EmailAddress, OutgoingAttachment } from '../types'
 import { formatAddress } from './address'
 import { assertSingleLine, encodeHeaderValue } from './headers'
 import { htmlToText } from './html'
@@ -54,11 +54,9 @@ const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
 }
 
 export const guessMimeType = (filename: string) =>
-  MIME_TYPES_BY_EXTENSION[filename.split('.').pop()?.toLowerCase() ?? ''] ??
-  'application/octet-stream'
+  MIME_TYPES_BY_EXTENSION[filename.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
 
-const wrapBase64 = (base64: string) =>
-  base64.match(new RegExp(`.{1,${BASE64_LINE_LENGTH}}`, 'g'))?.join('\r\n') ?? ''
+const wrapBase64 = (base64: string) => base64.match(new RegExp(`.{1,${BASE64_LINE_LENGTH}}`, 'g'))?.join('\r\n') ?? ''
 
 const newBoundary = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
@@ -84,10 +82,7 @@ const textEntity = (subtype: 'plain' | 'html', text: string): MimeEntity => ({
 
 /** RFC 2231 percent-encoding: `encodeURIComponent` leaves `'()*` alone, which it may not. */
 const encodeRfc2231 = (value: string) =>
-  encodeURIComponent(value).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
-  )
+  encodeURIComponent(value).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 
 const quoteParameter = (value: string) => `"${value.replace(/(["\\])/g, '\\$1')}"`
 
@@ -98,12 +93,7 @@ export const toBytes = (content: OutgoingAttachment['content']) => {
   return content instanceof Uint8Array ? content : new Uint8Array(content)
 }
 
-const attachmentEntity = ({
-  filename,
-  content,
-  mimeType,
-  contentId
-}: OutgoingAttachment): MimeEntity => {
+const attachmentEntity = ({ filename, content, mimeType, contentId }: OutgoingAttachment): MimeEntity => {
   assertSingleLine('An attachment file name', filename)
   const type = mimeType ?? guessMimeType(filename)
   assertSingleLine('An attachment MIME type', type)
@@ -113,10 +103,7 @@ const attachmentEntity = ({
 
   const isAscii = /^[\x20-\x7e]*$/.test(filename)
   const headers: [string, string][] = [
-    [
-      'Content-Type',
-      `${type}; name=${isAscii ? quoteParameter(filename) : `"${encodeHeaderValue(filename)}"`}`
-    ],
+    ['Content-Type', `${type}; name=${isAscii ? quoteParameter(filename) : `"${encodeHeaderValue(filename)}"`}`],
     [
       'Content-Disposition',
       `${contentId ? 'inline' : 'attachment'}; ${
@@ -163,9 +150,7 @@ export const buildMimeMessage = (input: MimeMessageInput) => {
 
   const text = input.text ?? (html === null ? '' : htmlToText(html, { includeLinkUrls: true }))
   const textPart = textEntity('plain', text)
-  let body = html === null
-    ? textPart
-    : multipart('alternative', [textPart, textEntity('html', html)])
+  let body = html === null ? textPart : multipart('alternative', [textPart, textEntity('html', html)])
 
   const inline = attachments.filter((attachment) => attachment.contentId)
   const attached = attachments.filter((attachment) => !attachment.contentId)
@@ -196,7 +181,9 @@ export const buildMimeMessage = (input: MimeMessageInput) => {
     headers.push(['In-Reply-To', inReplyTo])
   }
   if (references.length > 0) {
-    references.forEach((reference) => assertSingleLine('References', reference))
+    for (const reference of references) {
+      assertSingleLine('References', reference)
+    }
     headers.push(['References', references.join(' ')])
   }
   for (const [name, value] of Object.entries(input.headers)) {

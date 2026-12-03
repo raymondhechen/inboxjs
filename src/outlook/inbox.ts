@@ -1,8 +1,9 @@
 import { InboxError, isInboxError } from '../errors'
 import { base64ToBytes, bytesToBase64, bytesToBase64Url, bytesToUtf8, utf8ToBytes } from '../internal/bytes'
 import { createTokenSource, type InboxAuth } from '../internal/oauth'
-import { hasRecipients, normalizeOutgoing, type NormalizedOutgoing } from '../internal/outgoing'
-import { searchAllPages } from '../internal/searchAll'
+import { hasRecipients, type NormalizedOutgoing, normalizeOutgoing } from '../internal/outgoing'
+import { Paginated } from '../internal/paginated'
+import { apiPath, assertPageSize, assertSyncLimit, DEFAULT_PAGE_SIZE, toIds } from '../internal/refs'
 import { DEFAULT_MAX_CONCURRENCY, HttpTransport, type InboxRequest } from '../internal/transport'
 import { formatAddress, toAddresses } from '../mime/address'
 import { guessMimeType, toBytes } from '../mime/compose'
@@ -11,21 +12,21 @@ import type {
   Attachment,
   Draft,
   DraftPage,
-  DraftRef,
   Email,
   EmailAddress,
   EmailPage,
+  EmailRef,
   EmailSummary,
   EmailThread,
   Inbox,
+  InboxDrafts,
   InboxHooks,
   InboxOptions,
+  Label,
   OutgoingAttachment,
   OutgoingEmail,
-  ReadOptions,
   ReplyInput,
   RequestOptions,
-  SearchFormat,
   SearchOptions,
   SentEmail,
   SyncOptions,
@@ -81,9 +82,6 @@ const FULL_SELECT = `${SUMMARY_SELECT},body,internetMessageHeaders`
 const ATTACHMENTS_EXPAND = 'attachments($select=id,name,contentType,size,isInline)'
 const FULL_QUERY = { $select: FULL_SELECT, $expand: ATTACHMENTS_EXPAND }
 
-const MAX_PAGE_SIZE = 500
-const DEFAULT_PAGE_SIZE = 25
-
 /**
  * Graph refuses request bodies over 4 MB, and base64 grows a file by a third,
  * so a file this size or larger goes up through an upload session instead.
@@ -103,22 +101,12 @@ const SUBSCRIPTION_DEFAULT_MINUTES = 4230
 const SYNC_MARGIN_MS = 5 * 60_000
 const SYNC_RECENT_MAX = 500
 
-const path = (...segments: string[]) => segments.map(encodeURIComponent).join('/')
-
-const toIdList = (ids: string | readonly string[]) => (typeof ids === 'string' ? [ids] : [...ids])
-
-const assertPageSize = (limit: number) => {
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
-    throw new InboxError('invalid_request', `limit must be a whole number from 1 to ${MAX_PAGE_SIZE}`)
-  }
-}
+const draftId = (draft: Draft | string) => (typeof draft === 'string' ? draft : draft.id)
 
 const toRecipient = (address: EmailAddress): GraphRecipient => {
   // Refuses anything that is not an address, the same as a Gmail send would.
   formatAddress(address)
-  return {
-    emailAddress: { address: address.email, ...(address.name ? { name: address.name } : {}) }
-  }
+  return { emailAddress: { address: address.email, ...(address.name ? { name: address.name } : {}) } }
 }
 
 const toBody = ({ text, html }: { text?: string | null; html?: string | null }): GraphItemBody =>
@@ -133,9 +121,7 @@ const toInternetHeaders = (headers: Readonly<Record<string, string>> | undefined
     }
     assertSingleLine(`The ${name} header`, value)
   }
-  return entries.length > 0
-    ? { internetMessageHeaders: entries.map(([name, value]) => ({ name, value })) }
-    : {}
+  return entries.length > 0 ? { internetMessageHeaders: entries.map(([name, value]) => ({ name, value })) } : {}
 }
 
 const toGraphMessage = (outgoing: NormalizedOutgoing) => {
@@ -199,7 +185,7 @@ export class OutlookApi {
   /**
    * Calls any Graph endpoint, relative to `https://graph.microsoft.com/v1.0/`
    * (such as `me/mailFolders`), through the same token handling, concurrency
-   * limit and retries as everything else.
+   * limit and retries.
    */
   public async request<T>(request: Omit<InboxRequest, 'operation'> & { operation?: string }) {
     return await this.transport.request<T>({ operation: 'custom', ...request })
@@ -230,49 +216,18 @@ export class OutlookApi {
    * `inbox`, `archive`, `deleteditems` or `junkemail`. Ids stay the same
    * after the move.
    */
-  public async move(ids: string | readonly string[], folder: string, { signal }: RequestOptions = {}) {
+  public async move(emails: EmailRef | readonly EmailRef[], folder: string, { signal }: RequestOptions = {}) {
     await Promise.all(
-      toIdList(ids).map((id) =>
+      toIds(emails).map((id) =>
         this.transport.request({
           operation: 'messages.move',
           method: 'POST',
-          path: path('me', 'messages', id, 'move'),
+          path: apiPath('me', 'messages', id, 'move'),
           body: { destinationId: folder },
           idempotent: true,
           signal
         })
       )
-    )
-  }
-
-  /** Adds and removes categories, Outlook's labels. */
-  public async modifyCategories(
-    ids: string | readonly string[],
-    { add = [], remove = [] }: { add?: readonly string[]; remove?: readonly string[] },
-    { signal }: RequestOptions = {}
-  ) {
-    const removing = new Set(remove.map((category) => category.toLowerCase()))
-    await Promise.all(
-      toIdList(ids).map(async (id) => {
-        const { categories = [] } = await this.transport.request<GraphMessage>({
-          operation: 'messages.get',
-          path: path('me', 'messages', id),
-          query: { $select: 'categories' },
-          signal
-        })
-        const kept = categories.filter((category) => !removing.has(category.toLowerCase()))
-        const added = add.filter(
-          (category) => !kept.some((existing) => existing.toLowerCase() === category.toLowerCase())
-        )
-        await this.transport.request({
-          operation: 'messages.update',
-          method: 'PATCH',
-          path: path('me', 'messages', id),
-          body: { categories: [...kept, ...added] },
-          idempotent: true,
-          signal
-        })
-      })
     )
   }
 
@@ -286,7 +241,6 @@ export class OutlookApi {
     notificationUrl,
     clientState,
     folder = 'inbox',
-    changeType = 'created',
     expiresAt = new Date(Date.now() + SUBSCRIPTION_DEFAULT_MINUTES * 60_000),
     signal
   }: RequestOptions & {
@@ -294,7 +248,6 @@ export class OutlookApi {
     /** A secret Graph echoes in every notification, so you can tell them from forgeries. */
     clientState: string
     folder?: string
-    changeType?: string
     expiresAt?: Date
   }) {
     const subscription = await this.transport.request<GraphSubscription>({
@@ -302,7 +255,7 @@ export class OutlookApi {
       method: 'POST',
       path: 'subscriptions',
       body: {
-        changeType,
+        changeType: 'created',
         notificationUrl,
         resource: `me/mailFolders(${odataString(folder)})/messages`,
         expirationDateTime: toGraphDateTime(expiresAt),
@@ -324,7 +277,7 @@ export class OutlookApi {
     const subscription = await this.transport.request<GraphSubscription>({
       operation: 'subscriptions.update',
       method: 'PATCH',
-      path: path('subscriptions', id),
+      path: apiPath('subscriptions', id),
       body: { expirationDateTime: toGraphDateTime(expiresAt) },
       idempotent: true,
       signal
@@ -336,7 +289,7 @@ export class OutlookApi {
     await this.transport.request({
       operation: 'subscriptions.delete',
       method: 'DELETE',
-      path: path('subscriptions', id),
+      path: apiPath('subscriptions', id),
       idempotent: true,
       signal
     })
@@ -345,8 +298,55 @@ export class OutlookApi {
 
 export class OutlookInbox implements Inbox {
   public readonly provider = 'outlook'
-  /** Outlook-only features: folders, categories, change notifications and raw requests. */
+  /** Outlook-only features: folders, change notifications and raw requests. */
   public readonly outlook: OutlookApi
+  public readonly drafts: InboxDrafts = {
+    create: async (email, { signal } = {}) => {
+      const draft = await this.createDraftMessage(normalizeOutgoing(email), signal)
+      return await this.readDraft(draft.id, signal)
+    },
+    reply: async (to, reply, { signal } = {}) => {
+      const draft = await this.createReplyDraft(to, reply, signal)
+      return await this.readDraft(draft.id, signal)
+    },
+    list: ({ limit = DEFAULT_PAGE_SIZE, pageToken, signal } = {}) =>
+      new Paginated<Draft, DraftPage>({
+        pageToken,
+        itemsOf: (page) => page.drafts,
+        fetchPage: async (token) => {
+          assertPageSize(limit)
+          const page = await this.fetchPage(token, {
+            operation: 'drafts.list',
+            path: 'me/mailFolders/drafts/messages',
+            query: { $top: limit, ...FULL_QUERY },
+            signal
+          })
+          return {
+            drafts: page.value.map((message): Draft => ({ id: message.id, email: this.parse(message) })),
+            nextPageToken: page['@odata.nextLink'] ?? null
+          }
+        }
+      }),
+    send: async (draft, { signal } = {}) => {
+      const message = await this.transport.request<GraphMessage>({
+        operation: 'messages.get',
+        path: apiPath('me', 'messages', draftId(draft)),
+        query: { $select: 'id,conversationId' },
+        signal
+      })
+      return await this.sendDraftMessage(message, signal, { discardOnFailure: false })
+    },
+    delete: async (draft, { signal } = {}) => {
+      await this.transport.request({
+        operation: 'messages.delete',
+        method: 'DELETE',
+        path: apiPath('me', 'messages', draftId(draft)),
+        idempotent: true,
+        signal
+      })
+    }
+  }
+
   private readonly transport: HttpTransport
   private readonly fetchImpl: typeof fetch
   private readonly includeLinkUrls: boolean
@@ -381,91 +381,65 @@ export class OutlookInbox implements Inbox {
   }
 
   public async getProfile({ signal }: RequestOptions = {}) {
-    const user = await this.transport.request<{
-      mail?: string | null
-      userPrincipalName?: string
-      displayName?: string | null
-    }>({
+    const user = await this.transport.request<{ mail?: string | null; userPrincipalName?: string }>({
       operation: 'me.get',
       path: 'me',
-      query: { $select: 'mail,userPrincipalName,displayName' },
+      query: { $select: 'mail,userPrincipalName' },
       signal
     })
-    return { email: user.mail || user.userPrincipalName || '', name: user.displayName ?? null }
+    return { email: user.mail || user.userPrincipalName || '' }
   }
 
-  public search(options: SearchOptions & { format: 'summary' }): Promise<EmailPage<EmailSummary>>
-  public search(options?: SearchOptions & { format?: 'full' }): Promise<EmailPage>
-  public async search(
-    options: SearchOptions & { format?: SearchFormat } = {}
-  ): Promise<EmailPage<EmailSummary> | EmailPage> {
-    const { limit = DEFAULT_PAGE_SIZE, pageToken, format = 'full', signal } = options
-    assertPageSize(limit)
-    const { path: searchPath, query } = buildOutlookSearch(options)
-    // A page token is Graph's next link, which already holds the whole query.
-    const page = await this.transport.request<GraphCollection<GraphMessage>>(
-      pageToken
-        ? { operation: 'messages.list', url: pageToken, signal }
-        : {
-            operation: 'messages.list',
-            path: searchPath,
-            query: {
-              ...query,
-              $top: limit,
-              ...(format === 'full' ? FULL_QUERY : { $select: SUMMARY_SELECT })
-            },
-            signal
-          }
-    )
-    return {
-      emails: page.value.map((message) =>
-        format === 'full' ? this.parse(message, options) : parseOutlookSummary(message)
-      ),
-      nextPageToken: page['@odata.nextLink'] ?? null
-    }
-  }
-
-  public searchAll(options: SearchOptions & { format: 'summary' }): AsyncGenerator<EmailSummary>
-  public searchAll(options?: SearchOptions & { format?: 'full' }): AsyncGenerator<Email>
-  public searchAll(options: SearchOptions & { format?: SearchFormat } = {}): AsyncGenerator<EmailSummary> {
-    const { format = 'full' } = options
-    return searchAllPages<EmailSummary>(
-      (pageOptions) =>
-        format === 'summary'
-          ? this.search({ ...pageOptions, format: 'summary' })
-          : this.search({ ...pageOptions, format: 'full' }),
-      options
-    )
-  }
-
-  public async get(id: string, options: ReadOptions = {}) {
-    return this.parse(await this.fetchMessage(id, options.signal), options)
-  }
-
-  /** A conversation's emails, oldest first. `id` is an email's `threadId`. */
-  public async getThread(id: string, options: ReadOptions = {}): Promise<EmailThread> {
-    const messages: GraphMessage[] = []
-    let page = await this.transport.request<GraphCollection<GraphMessage>>({
-      operation: 'messages.list',
-      path: 'me/messages',
-      // Graph refuses an $orderby that is not also the first $filter term,
-      // so the order is set here instead.
-      query: { $filter: `conversationId eq ${odataString(id)}`, $top: 100, ...FULL_QUERY },
-      signal: options.signal
+  public search(options: SearchOptions & { format: 'summary' }): Paginated<EmailSummary, EmailPage<EmailSummary>>
+  public search(options?: SearchOptions & { format?: 'full' }): Paginated<Email, EmailPage>
+  public search(
+    options: SearchOptions = {}
+  ): Paginated<Email, EmailPage> | Paginated<EmailSummary, EmailPage<EmailSummary>> {
+    const { limit = DEFAULT_PAGE_SIZE, format = 'full', signal } = options
+    return new Paginated<EmailSummary, EmailPage<EmailSummary>>({
+      pageToken: options.pageToken,
+      itemsOf: (page) => page.emails,
+      fetchPage: async (pageToken) => {
+        assertPageSize(limit)
+        const { path, query } = buildOutlookSearch(options)
+        const page = await this.fetchPage(pageToken, {
+          operation: 'messages.list',
+          path,
+          query: { ...query, $top: limit, ...(format === 'full' ? FULL_QUERY : { $select: SUMMARY_SELECT }) },
+          signal
+        })
+        return {
+          emails: page.value.map((message) => (format === 'full' ? this.parse(message) : parseOutlookSummary(message))),
+          nextPageToken: page['@odata.nextLink'] ?? null
+        }
+      }
     })
-    messages.push(...page.value)
-    while (page['@odata.nextLink']) {
-      page = await this.transport.request<GraphCollection<GraphMessage>>({
+  }
+
+  public async get(id: string, { signal }: RequestOptions = {}) {
+    return this.parse(await this.fetchMessage(id, signal))
+  }
+
+  /** A conversation's emails, oldest first. `threadId` is an email's `threadId`. */
+  public async getThread(threadId: string, { signal }: RequestOptions = {}): Promise<EmailThread> {
+    const messages: GraphMessage[] = []
+    let nextLink: string | undefined
+    do {
+      const page = await this.fetchPage(nextLink, {
         operation: 'messages.list',
-        url: page['@odata.nextLink'],
-        signal: options.signal
+        path: 'me/messages',
+        // Graph refuses an $orderby that is not also the first $filter term,
+        // so the order is set here instead.
+        query: { $filter: `conversationId eq ${odataString(threadId)}`, $top: 100, ...FULL_QUERY },
+        signal
       })
       messages.push(...page.value)
-    }
+      nextLink = page['@odata.nextLink']
+    } while (nextLink)
     return {
-      id,
+      id: threadId,
       emails: messages
-        .map((message) => this.parse(message, options))
+        .map((message) => this.parse(message))
         .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
     }
   }
@@ -486,92 +460,59 @@ export class OutlookInbox implements Inbox {
    * `replyAll`, everyone but you) and sets the threading headers; the body is
    * only what you pass, without the quoted original.
    */
-  public async reply(to: EmailSummary | string, reply: ReplyInput, { signal }: RequestOptions = {}) {
+  public async reply(to: EmailRef, reply: ReplyInput, { signal }: RequestOptions = {}) {
     const draft = await this.createReplyDraft(to, reply, signal)
     return await this.sendDraftMessage(draft, signal)
   }
 
-  public async createDraft(email: OutgoingEmail, { signal }: RequestOptions = {}): Promise<DraftRef> {
-    const draft = await this.createDraftMessage(normalizeOutgoing(email), signal)
-    return { id: draft.id, emailId: draft.id, threadId: draft.conversationId ?? '' }
+  public async markRead(emails: EmailRef | readonly EmailRef[], { signal }: RequestOptions = {}) {
+    await this.setRead(emails, true, signal)
   }
 
-  public async draftReply(to: EmailSummary | string, reply: ReplyInput, { signal }: RequestOptions = {}) {
-    const draft = await this.createReplyDraft(to, reply, signal)
-    return { id: draft.id, emailId: draft.id, threadId: draft.conversationId ?? '' }
-  }
-
-  public async listDrafts({
-    limit = DEFAULT_PAGE_SIZE,
-    pageToken,
-    signal,
-    ...readOptions
-  }: ReadOptions & { limit?: number; pageToken?: string } = {}): Promise<DraftPage> {
-    assertPageSize(limit)
-    const page = await this.transport.request<GraphCollection<GraphMessage>>(
-      pageToken
-        ? { operation: 'drafts.list', url: pageToken, signal }
-        : {
-            operation: 'drafts.list',
-            path: 'me/mailFolders/drafts/messages',
-            query: { $top: limit, ...FULL_QUERY },
-            signal
-          }
-    )
-    return {
-      drafts: page.value.map((message): Draft => ({ id: message.id, email: this.parse(message, readOptions) })),
-      nextPageToken: page['@odata.nextLink'] ?? null
-    }
-  }
-
-  public async sendDraft(id: string, { signal }: RequestOptions = {}): Promise<SentEmail> {
-    const draft = await this.transport.request<GraphMessage>({
-      operation: 'messages.get',
-      path: path('me', 'messages', id),
-      query: { $select: 'id,conversationId' },
-      signal
-    })
-    return await this.sendDraftMessage(draft, signal, { discardOnFailure: false })
-  }
-
-  public async deleteDraft(id: string, { signal }: RequestOptions = {}) {
-    await this.transport.request({
-      operation: 'messages.delete',
-      method: 'DELETE',
-      path: path('me', 'messages', id),
-      idempotent: true,
-      signal
-    })
-  }
-
-  public async markRead(ids: string | readonly string[], { signal }: RequestOptions = {}) {
-    await this.setRead(ids, true, signal)
-  }
-
-  public async markUnread(ids: string | readonly string[], { signal }: RequestOptions = {}) {
-    await this.setRead(ids, false, signal)
+  public async markUnread(emails: EmailRef | readonly EmailRef[], { signal }: RequestOptions = {}) {
+    await this.setRead(emails, false, signal)
   }
 
   /** Moves emails to the Archive folder. */
-  public async archive(ids: string | readonly string[], options?: RequestOptions) {
-    await this.outlook.move(ids, 'archive', options)
+  public async archive(emails: EmailRef | readonly EmailRef[], options?: RequestOptions) {
+    await this.outlook.move(emails, 'archive', options)
   }
 
   /** Moves emails to Deleted Items. */
-  public async trash(ids: string | readonly string[], options?: RequestOptions) {
-    await this.outlook.move(ids, 'deleteditems', options)
+  public async trash(emails: EmailRef | readonly EmailRef[], options?: RequestOptions) {
+    await this.outlook.move(emails, 'deleteditems', options)
   }
 
   /** Moves emails back to the Inbox. */
-  public async untrash(ids: string | readonly string[], options?: RequestOptions) {
-    await this.outlook.move(ids, 'inbox', options)
+  public async untrash(emails: EmailRef | readonly EmailRef[], options?: RequestOptions) {
+    await this.outlook.move(emails, 'inbox', options)
   }
 
-  public async downloadAttachment(
-    attachment: Pick<Attachment, 'emailId' | 'id'>,
-    { signal }: RequestOptions = {}
+  /** The mailbox's categories, Outlook's labels. */
+  public async listLabels({ signal }: RequestOptions = {}): Promise<Label[]> {
+    const { value } = await this.transport.request<GraphCollection<{ id: string; displayName: string }>>({
+      operation: 'masterCategories.list',
+      path: 'me/outlook/masterCategories',
+      signal
+    })
+    return value.map(({ id, displayName }) => ({ id, name: displayName }))
+  }
+
+  /** Adds categories by name. Outlook takes any name, listed in the mailbox's categories or not. */
+  public async addLabels(emails: EmailRef | readonly EmailRef[], labels: readonly string[], options?: RequestOptions) {
+    await this.modifyCategories(emails, { add: labels }, options)
+  }
+
+  public async removeLabels(
+    emails: EmailRef | readonly EmailRef[],
+    labels: readonly string[],
+    options?: RequestOptions
   ) {
-    const attachmentPath = path('me', 'messages', attachment.emailId, 'attachments', attachment.id)
+    await this.modifyCategories(emails, { remove: labels }, options)
+  }
+
+  public async downloadAttachment(attachment: Pick<Attachment, 'emailId' | 'id'>, { signal }: RequestOptions = {}) {
+    const attachmentPath = apiPath('me', 'messages', attachment.emailId, 'attachments', attachment.id)
     const found = await this.transport.request<GraphAttachment>({
       operation: 'attachments.get',
       path: attachmentPath,
@@ -599,11 +540,8 @@ export class OutlookInbox implements Inbox {
    * email cannot be read the whole call throws: retry with the same cursor.
    * @see https://learn.microsoft.com/graph/delta-query-messages
    */
-  public async sync(options: SyncOptions = {}): Promise<SyncResult> {
-    const { cursor, limit, signal } = options
-    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
-      throw new InboxError('invalid_request', 'limit must be a positive whole number')
-    }
+  public async sync({ cursor, limit, signal }: SyncOptions = {}): Promise<SyncResult> {
+    assertSyncLimit(limit)
     if (!cursor) {
       return await this.startSync(signal)
     }
@@ -654,7 +592,7 @@ export class OutlookInbox implements Inbox {
       .slice(-SYNC_RECENT_MAX)
     return {
       cursor: encodeCursor({ v: 1, link, watermark, recent: nextRecent }),
-      emails: messages.map((message) => this.parse(message, options)),
+      emails: messages.map((message) => this.parse(message)),
       deletedIds: [...deletedIds],
       hasMore
     }
@@ -680,25 +618,20 @@ export class OutlookInbox implements Inbox {
           recent.push([item.id, receivedMs])
         }
       }
-      if (page['@odata.deltaLink']) {
-        break
+      const deltaLink = page['@odata.deltaLink']
+      if (deltaLink) {
+        return {
+          cursor: encodeCursor({ v: 1, link: deltaLink, watermark, recent: recent.slice(-SYNC_RECENT_MAX) }),
+          emails: [],
+          deletedIds: [],
+          hasMore: false
+        }
       }
       page = await this.transport.request<GraphCollection<DeltaItem>>({
         operation: 'messages.delta',
         url: this.nextDeltaLink(page),
         signal
       })
-    }
-    return {
-      cursor: encodeCursor({
-        v: 1,
-        link: page['@odata.deltaLink'],
-        watermark,
-        recent: recent.slice(-SYNC_RECENT_MAX)
-      }),
-      emails: [],
-      deletedIds: [],
-      hasMore: false
     }
   }
 
@@ -710,14 +643,24 @@ export class OutlookInbox implements Inbox {
     return next
   }
 
-  private parse(message: GraphMessage, { includeLinkUrls }: ReadOptions) {
-    return parseOutlookMessage(message, { includeLinkUrls: includeLinkUrls ?? this.includeLinkUrls })
+  private parse(message: GraphMessage) {
+    return parseOutlookMessage(message, { includeLinkUrls: this.includeLinkUrls })
+  }
+
+  /** The first page of a listing, or the page a next link names (which already holds the whole query). */
+  private async fetchPage(
+    nextLink: string | undefined,
+    request: Omit<InboxRequest, 'url'>
+  ): Promise<GraphCollection<GraphMessage>> {
+    return await this.transport.request<GraphCollection<GraphMessage>>(
+      nextLink ? { operation: request.operation, url: nextLink, signal: request.signal } : request
+    )
   }
 
   private async fetchMessage(id: string, signal?: AbortSignal) {
     return await this.transport.request<GraphMessage>({
       operation: 'messages.get',
-      path: path('me', 'messages', id),
+      path: apiPath('me', 'messages', id),
       query: FULL_QUERY,
       signal
     })
@@ -731,7 +674,7 @@ export class OutlookInbox implements Inbox {
           return await this.fetchMessage(id, signal)
         } catch (error) {
           if (isInboxError(error, 'not_found')) {
-            this.hooks.onEmailSkipped?.({ emailId: id, reason: 'deleted' })
+            this.hooks.onEmailSkipped?.({ emailId: id })
             return null
           }
           throw error
@@ -741,18 +684,52 @@ export class OutlookInbox implements Inbox {
     return messages.filter((message): message is GraphMessage => message !== null)
   }
 
-  private async setRead(ids: string | readonly string[], isRead: boolean, signal?: AbortSignal) {
+  private async readDraft(id: string, signal?: AbortSignal): Promise<Draft> {
+    return { id, email: this.parse(await this.fetchMessage(id, signal)) }
+  }
+
+  private async setRead(emails: EmailRef | readonly EmailRef[], isRead: boolean, signal?: AbortSignal) {
     await Promise.all(
-      toIdList(ids).map((id) =>
+      toIds(emails).map((id) =>
         this.transport.request({
           operation: 'messages.update',
           method: 'PATCH',
-          path: path('me', 'messages', id),
+          path: apiPath('me', 'messages', id),
           body: { isRead },
           idempotent: true,
           signal
         })
       )
+    )
+  }
+
+  private async modifyCategories(
+    emails: EmailRef | readonly EmailRef[],
+    { add = [], remove = [] }: { add?: readonly string[]; remove?: readonly string[] },
+    { signal }: RequestOptions = {}
+  ) {
+    const removing = new Set(remove.map((category) => category.toLowerCase()))
+    await Promise.all(
+      toIds(emails).map(async (id) => {
+        const { categories = [] } = await this.transport.request<GraphMessage>({
+          operation: 'messages.get',
+          path: apiPath('me', 'messages', id),
+          query: { $select: 'categories' },
+          signal
+        })
+        const kept = categories.filter((category) => !removing.has(category.toLowerCase()))
+        const added = add.filter(
+          (category) => !kept.some((existing) => existing.toLowerCase() === category.toLowerCase())
+        )
+        await this.transport.request({
+          operation: 'messages.update',
+          method: 'PATCH',
+          path: apiPath('me', 'messages', id),
+          body: { categories: [...kept, ...added] },
+          idempotent: true,
+          signal
+        })
+      })
     )
   }
 
@@ -769,8 +746,8 @@ export class OutlookInbox implements Inbox {
     return draft
   }
 
-  private async createReplyDraft(to: EmailSummary | string, reply: ReplyInput, signal?: AbortSignal) {
-    const id = typeof to === 'string' ? to : to.id
+  private async createReplyDraft(to: EmailRef, reply: ReplyInput, signal?: AbortSignal) {
+    const [id] = toIds(to)
     const bcc = toAddresses(reply.bcc)
     const extraCc = toAddresses(reply.cc)
     // Headers can only be set while the reply is being created.
@@ -778,10 +755,11 @@ export class OutlookInbox implements Inbox {
       ...(bcc.length > 0 ? { bccRecipients: bcc.map(toRecipient) } : {}),
       ...toInternetHeaders(reply.headers)
     }
+    const action = reply.replyAll ? 'createReplyAll' : 'createReply'
     const draft = await this.transport.request<GraphMessage>({
-      operation: reply.replyAll ? 'messages.createReplyAll' : 'messages.createReply',
+      operation: `messages.${action}`,
       method: 'POST',
-      path: path('me', 'messages', id, reply.replyAll ? 'createReplyAll' : 'createReply'),
+      path: apiPath('me', 'messages', id ?? '', action),
       body: Object.keys(message).length > 0 ? { message } : {},
       idempotent: false,
       signal
@@ -791,12 +769,10 @@ export class OutlookInbox implements Inbox {
       await this.transport.request({
         operation: 'messages.update',
         method: 'PATCH',
-        path: path('me', 'messages', draft.id),
+        path: apiPath('me', 'messages', draft.id),
         body: {
           body: toBody(reply),
-          ...(extraCc.length > 0
-            ? { ccRecipients: [...(draft.ccRecipients ?? []), ...extraCc.map(toRecipient)] }
-            : {})
+          ...(extraCc.length > 0 ? { ccRecipients: [...(draft.ccRecipients ?? []), ...extraCc.map(toRecipient)] } : {})
         },
         idempotent: true,
         signal
@@ -815,7 +791,7 @@ export class OutlookInbox implements Inbox {
       this.transport.request({
         operation: 'messages.send',
         method: 'POST',
-        path: path('me', 'messages', draft.id, 'send'),
+        path: apiPath('me', 'messages', draft.id, 'send'),
         idempotent: false,
         signal
       })
@@ -825,7 +801,7 @@ export class OutlookInbox implements Inbox {
   }
 
   /** Runs `step`; if it fails, deletes the half-built draft so it does not linger in Drafts. */
-  private async withDraftCleanup(draftId: string, step: () => Promise<unknown>) {
+  private async withDraftCleanup(id: string, step: () => Promise<unknown>) {
     try {
       await step()
     } catch (error) {
@@ -833,7 +809,7 @@ export class OutlookInbox implements Inbox {
         .request({
           operation: 'messages.delete',
           method: 'DELETE',
-          path: path('me', 'messages', draftId),
+          path: apiPath('me', 'messages', id),
           idempotent: true
         })
         .catch(() => undefined)
@@ -841,14 +817,14 @@ export class OutlookInbox implements Inbox {
     }
   }
 
-  private async attachAll(draftId: string, attachments: readonly OutgoingAttachment[], signal?: AbortSignal) {
+  private async attachAll(id: string, attachments: readonly OutgoingAttachment[], signal?: AbortSignal) {
     for (const attachment of attachments) {
-      await this.attach(draftId, attachment, signal)
+      await this.attach(id, attachment, signal)
     }
   }
 
   private async attach(
-    draftId: string,
+    messageId: string,
     { filename, content, mimeType, contentId }: OutgoingAttachment,
     signal?: AbortSignal
   ) {
@@ -856,12 +832,13 @@ export class OutlookInbox implements Inbox {
     const bytes = toBytes(content)
     const contentType = mimeType ?? guessMimeType(filename)
     const inline = contentId ? { isInline: true, contentId } : { isInline: false }
+    const attachmentsPath = apiPath('me', 'messages', messageId, 'attachments')
 
     if (bytes.length < INLINE_ATTACHMENT_MAX_BYTES) {
       await this.transport.request({
         operation: 'attachments.create',
         method: 'POST',
-        path: path('me', 'messages', draftId, 'attachments'),
+        path: attachmentsPath,
         body: {
           '@odata.type': '#microsoft.graph.fileAttachment',
           name: filename,
@@ -878,10 +855,8 @@ export class OutlookInbox implements Inbox {
     const { uploadUrl } = await this.transport.request<{ uploadUrl: string }>({
       operation: 'attachments.createUploadSession',
       method: 'POST',
-      path: `${path('me', 'messages', draftId, 'attachments')}/createUploadSession`,
-      body: {
-        AttachmentItem: { attachmentType: 'file', name: filename, size: bytes.length, contentType, ...inline }
-      },
+      path: `${attachmentsPath}/createUploadSession`,
+      body: { AttachmentItem: { attachmentType: 'file', name: filename, size: bytes.length, contentType, ...inline } },
       idempotent: false,
       signal
     })
