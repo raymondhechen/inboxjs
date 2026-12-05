@@ -1,6 +1,6 @@
 {
   "name": "inboxjs",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "One email SDK for Gmail and Outlook: clean parsed emails, sending with attachments, and sync, with each provider's rate limits, token refresh and gotchas handled for you.",
   "keywords": [
     "gmail",
