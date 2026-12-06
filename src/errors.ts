@@ -4,16 +4,17 @@
  * - `unauthorized`: the access token was refused and no fresher one exists, or
  *   the refresh token was revoked. The user has to sign in again.
  * - `forbidden`: the token works but cannot do this: a missing scope, an
- *   account without Gmail, or a Workspace policy.
+ *   account without a mailbox, or an admin policy.
  * - `not_found`: the email, thread, draft or label does not exist (any more).
- * - `rate_limited`: Gmail refused the request on quota. `retryAt` says when
- *   Gmail is willing again, when it said.
+ * - `rate_limited`: the provider refused the request on quota. `retryAt` says
+ *   when it will accept requests again, when it said.
  * - `invalid_request`: the request itself was wrong (a bad id, page token or
  *   address). Sending it again will not help.
- * - `message_too_large`: the email is over Gmail's 35 MB limit.
- * - `stale_cursor`: the sync cursor is older than the history Gmail keeps.
- *   Start over with `sync({})` and fetch what you need with `search`.
- * - `unavailable`: Gmail or the network failed. Usually fine to retry later.
+ * - `message_too_large`: the email is over the provider's size limit.
+ * - `stale_cursor`: the sync cursor is older than the history the provider
+ *   keeps. Start over with `sync()` and fetch what you need with `search`.
+ * - `unavailable`: the provider or the network failed. Usually fine to retry
+ *   later.
  */
 export type InboxErrorCode =
   | 'unauthorized'

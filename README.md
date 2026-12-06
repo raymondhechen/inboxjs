@@ -42,7 +42,7 @@ The same code works for both providers. Anything only one provider has lives on 
 npm install inboxjs
 ```
 
-It runs anywhere with a global `fetch`: Node 20+, Bun, Deno and edge runtimes such as Cloudflare Workers. Its only dependency is `html-to-text`.
+It runs anywhere with a global `fetch`: Node 22+, Bun, Deno and edge runtimes such as Cloudflare Workers. Its only dependency is `html-to-text`.
 
 ## Connect an account
 

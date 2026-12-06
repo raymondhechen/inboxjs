@@ -4,7 +4,7 @@ Thanks for helping. This guide covers setup, how the code is organized, what mak
 
 ## Setup
 
-You need Node 20 or newer and pnpm (`corepack enable` installs the version this repo pins).
+You need Node 22 or newer and pnpm (`corepack enable` installs the version this repo pins).
 
 ```sh
 pnpm install
@@ -94,7 +94,7 @@ If your change to `src/` doesn't affect users (tests, comments, internal refacto
 ## Pull requests
 
 - One change per pull request, with a description of what changes for users and why.
-- CI runs Lint, Typecheck, Test (on Node 20, 22 and 24), Package (the published exports and types) and Changeset as separate checks.
+- CI runs Lint, Typecheck, Test (on Node 22, 24 and 26), Package (the published exports and types) and Changeset as separate checks.
 
 ## Releasing (maintainers)
 
