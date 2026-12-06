@@ -101,9 +101,9 @@ If your change to `src/` doesn't affect users (tests, comments, internal refacto
 Releases are automated with [Changesets](https://github.com/changesets/changesets):
 
 1. Merging pull requests with changesets into `main` makes the Release workflow open (or update) a "Version packages" pull request. It bumps the version and writes `CHANGELOG.md` from the changesets.
-2. Merging that pull request publishes to npm and tags the release.
+2. Merging that pull request publishes to npm and creates the tag and GitHub release.
 
-Publishing needs an `NPM_TOKEN` repository secret, and the repository setting that lets GitHub Actions create pull requests.
+The workflow publishes with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no npm token. On npmjs.com, the package's trusted publisher is GitHub Actions, repository `raymondhechen/inboxjs`, workflow `release.yml`. The repository setting that lets GitHub Actions create pull requests must stay on.
 
 ## Adding a provider
 

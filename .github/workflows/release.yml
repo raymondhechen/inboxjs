@@ -9,6 +9,9 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 permissions:
   contents: write
   pull-requests: write
+  # npm trusted publishing: npm accepts GitHub's identity token for this
+  # workflow, so there is no npm token to store or rotate.
+  id-token: write
 
 jobs:
   release:
@@ -16,21 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # No registry-url: it sets a placeholder npm token, which would be used
+      # instead of trusted publishing.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       # With pending changesets, opens (or updates) a "Version packages" pull
       # request that bumps the version and writes CHANGELOG.md. Merging that
-      # pull request publishes to npm and tags the release.
-      - uses: changesets/action@v1
+      # pull request publishes to npm and creates the tag and GitHub release.
+      - uses: changesets/action@v2
         with:
-          version: pnpm exec changeset version
-          publish: pnpm run release
-          title: Version packages
-          commit: Version packages
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          version-script: pnpm exec changeset version
+          publish-script: pnpm run release
+          pr-title: Version packages
+          commit-message: Version packages
